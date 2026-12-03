@@ -9,10 +9,13 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import paho.mqtt.client as mqtt
+# import dataset.py to access Dataset class and quality_report func 
+from dataset import Dataset
 
 PREFIX = "ee250/v1"
 ROOT = Path(__file__).parent
 RECORDING_FILE = ROOT / "data" / "recording.jsonl"
+dataset = Dataset(ROOT / "data" / "dataset")
 lock = threading.Lock()
 state = {
     "broker_connected": False, "mode": "music", "volume": 50,
@@ -63,6 +66,7 @@ def on_message(client, userdata, message):
             raise ValueError("Payload too large")
         msg = json.loads(message.payload)
         validate_window(msg)
+        dataset.capture(msg)
 
         with lock:
             state["motion_windows"] += 1
@@ -131,12 +135,24 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path == "/api/state":
             with lock:
                 snapshot = dict(state)
+            snapshot["dataset_revision"] = f"{dataset.instance_id}:{dataset.revision}"
             self.respond(200, snapshot)
+        elif self.path == "/api/dataset":
+            try:
+                self.respond(200, dataset.snapshot())
+            except (OSError, ValueError):
+                self.respond(500, {"error": "Could not read dataset files"})
+        elif self.path == "/dataset.js":
+            self.respond(200, (ROOT / "web" / "dataset.js").read_bytes(), "text/javascript; charset=utf-8")
+        elif self.path == "/style.css":
+            self.respond(200, (ROOT / "web" / "style.css").read_bytes(), "text/css; charset=utf-8")
+        elif self.path == "/main.js":
+            self.respond(200, (ROOT / "web" / "main.js").read_bytes(), "text/javascript; charset=utf-8")
         else:
             self.respond(404, {"error": "Not found"})
 
     def do_POST(self):
-        if self.path != "/api/action":
+        if self.path not in {"/api/action", "/api/dataset/arm", "/api/dataset/review"}:
             self.respond(404, {"error": "Not found"})
             return
         # This dashboard is local-only; reject cross-site browser requests.
@@ -148,12 +164,22 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 < size <= 1024:
                 raise ValueError("Invalid body length")
             payload = json.loads(self.rfile.read(size))
-            if not isinstance(payload, dict) or not isinstance(payload.get("gesture"), str):
-                raise ValueError("Expected a gesture string")
-            apply_action(payload["gesture"])
+            if not isinstance(payload, dict):
+                raise ValueError("Expected an object")
+            if self.path == "/api/dataset/arm":
+                dataset.arm(payload)
+            elif self.path == "/api/dataset/review":
+                dataset.review(payload)
+            else:
+                if not isinstance(payload.get("gesture"), str):
+                    raise ValueError("Expected a gesture string")
+                apply_action(payload["gesture"])
             self.respond(200, {"ok": True})
-        except (ValueError, TypeError):
-            self.respond(400, {"error": "Expected a valid gesture action"})
+        except (ValueError, TypeError) as error:
+            self.respond(400, {"error": str(error)})
+        except OSError:
+            logging.exception("Dataset write failed")
+            self.respond(500, {"error": "Could not save dataset; check the server terminal"})
 
 
 def main():

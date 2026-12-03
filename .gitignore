@@ -6,9 +6,8 @@ __pycache__/
 data/
 logs/
 tmp/
-firmware/**/build/
+firmware/**/build*/
+firmware/**/managed_components/
 firmware/**/sdkconfig
 firmware/**/sdkconfig.old
 *.log
-README.md
-PROJECT_DECISIONS.md
