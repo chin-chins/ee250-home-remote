@@ -1,0 +1,11 @@
+# Motion windows are several kilobytes, so the MQTT outbox needs room.
+CONFIG_MQTT_BUFFER_SIZE=2048
+
+# 1 ms tick keeps the 20 ms sampling cadence from quantizing to 10 ms steps.
+CONFIG_FREERTOS_HZ=1000
+
+# Serial console at the usual rate for idf.py monitor.
+CONFIG_ESP_CONSOLE_UART_BAUDRATE=115200
+
+# Enough headroom for the serializer running on the publisher task.
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=4096

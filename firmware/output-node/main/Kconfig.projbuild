@@ -1,0 +1,42 @@
+menu "Output node"
+
+config LIGHT_LED_GPIO
+    int "LED GPIO"
+    default 18
+    help
+        Drives the LED through a current-limiting resistor. Avoid the strapping
+        pins (0, 2, 5, 12, 15) so the board still enters download mode.
+
+config LIGHT_PWM_FREQ_HZ
+    int "PWM frequency (Hz)"
+    default 5000
+    range 100 40000
+
+config LIGHT_MIN_BRIGHTNESS
+    int "Minimum accepted brightness"
+    default 0
+    range 0 100
+
+config LIGHT_MAX_BRIGHTNESS
+    int "Maximum accepted brightness"
+    default 100
+    range 0 100
+    help
+        Lower this if the LED and resistor combination runs warm at full duty.
+
+config LIGHT_GAMMA_X10
+    int "Perceptual gamma, times ten"
+    default 22
+    range 10 30
+    help
+        22 means gamma 2.2. A linear duty ramp looks top-heavy to the eye, so
+        brightness is mapped through this curve before it reaches the timer.
+
+config LIGHT_ENABLE_TEMPERATURE
+    bool "Publish temperature readings"
+    default n
+    help
+        Optional stretch feature. Off until a temperature sensor is wired and
+        the core music and light features are stable.
+
+endmenu

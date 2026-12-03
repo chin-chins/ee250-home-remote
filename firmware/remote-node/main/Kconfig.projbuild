@@ -1,0 +1,51 @@
+menu "Remote node"
+
+config REMOTE_I2C_SDA_GPIO
+    int "IMU SDA GPIO"
+    default 21
+
+config REMOTE_I2C_SCL_GPIO
+    int "IMU SCL GPIO"
+    default 22
+
+config REMOTE_I2C_CLK_HZ
+    int "I2C clock (Hz)"
+    default 400000
+    range 100000 400000
+
+config REMOTE_IMU_AD0_HIGH
+    bool "IMU AD0 pin tied high (address 0x69)"
+    default n
+    help
+        The GY-521 leaves AD0 low by default, giving address 0x68.
+
+config REMOTE_SAMPLE_RATE_HZ
+    int "Sample rate (Hz)"
+    default 50
+    range 10 200
+    help
+        Must match sample_rate_hz in the server's window validator.
+
+config REMOTE_WINDOW_SAMPLES
+    int "Samples per motion window"
+    default 100
+    range 20 400
+    help
+        The server currently requires exactly 100. Changing this needs a
+        matching change in validate_window.
+
+config REMOTE_WINDOW_HOP_SAMPLES
+    int "New samples between windows"
+    default 50
+    range 1 400
+    help
+        50 gives half-overlapping two-second windows, so the recognizer gets
+        a decision every second instead of every two. Set equal to the window
+        size for non-overlapping windows during dataset collection.
+
+config REMOTE_PUBLISH_QUEUE_DEPTH
+    int "Windows buffered while publishing"
+    default 3
+    range 1 8
+
+endmenu

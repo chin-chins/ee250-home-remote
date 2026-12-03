@@ -1,0 +1,38 @@
+menu "Home remote network"
+
+config APP_WIFI_SSID
+    string "Wi-Fi SSID"
+    default "CHANGE_ME"
+    help
+        Network both ESP32s join. The laptop running the MQTT broker must be
+        on this same network.
+
+config APP_WIFI_PASSWORD
+    string "Wi-Fi password"
+    default ""
+    help
+        Leave empty for an open network. Stored in sdkconfig, which is
+        excluded from version control.
+
+config APP_MQTT_URI
+    string "MQTT broker URI"
+    default "mqtt://192.168.1.100:1883"
+    help
+        Address of the laptop running broker.py, for example
+        mqtt://192.168.1.42:1883. Not localhost; the ESP32 reaches the
+        broker over Wi-Fi.
+
+config APP_STATUS_PERIOD_S
+    int "Status publish period (seconds)"
+    default 5
+    range 1 120
+
+config APP_MQTT_OUT_BUFFER
+    int "MQTT output buffer (bytes)"
+    default 10240
+    range 2048 32768
+    help
+        Must exceed one serialized motion window, roughly 6.5 kB at 100
+        samples.
+
+endmenu
