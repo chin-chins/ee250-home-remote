@@ -71,6 +71,17 @@
         <div id="signal-plots"></div>
         <p>Each plot uses its own vertical scale. Flat axes can be normal. Check for missing motion, repeated flat peaks, or inconsistent timing and shape. Clipping limits depend on the IMU range; inspect peaks manually until that range is confirmed. Axis order shown assumes ax, ay, az, gx, gy, gz; confirm with Person A.</p>
     </section>
+
+    <!-- Audio player -->
+    <section>
+        <h2>Music Player</h2>
+        <label for="audio-file">Choose an audio file</label>
+        <input type="file" id="audio-file" accept="audio/*">
+        <audio id="audio-player" controls></audio>
+        <p id="audio-status">No audio file selected</p>
+        <p id="reporting-status" role="status"></p>
+    </section>
+    
     <!-- Manual controls -->
     <h2>Manual gesture tests</h2>
     <p>These buttons update software demo state. Gesture recognition, audio playback, and physical LED control are not connected yet.</p>
@@ -85,13 +96,13 @@
     <!-- Output state -->
     <div class="grid">
         <section>
-            Music · demo state
+            Music · browser player
             <strong id="music">—</strong>
         </section>
         <section>
             Light · requested demo state
             <strong id="light">—</strong>
-            <small>Hardware state unverified</small>
+            <small id="light-status">Hardware integration pending</small>
         </section>
     </div>
     <footer id="last">No gesture tested yet</footer>

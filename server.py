@@ -19,7 +19,8 @@ dataset = Dataset(ROOT / "data" / "dataset")
 lock = threading.Lock()
 state = {
     "broker_connected": False, "mode": "music", "volume": 50,
-    "playing": False, "brightness": 50, "light_on": False,
+    "playing": False, "muted": False, "brightness": 50, "light_on": False,
+    "light_status": "Hardware integration pending",
     "last_gesture": None, "motion_windows": 0, "last_motion_at": None,
     "last_device": None, "invalid_messages": 0,
     "recording_state": "Waiting for data",
@@ -107,7 +108,13 @@ def on_message(client, userdata, message):
 def apply_action(gesture):
     if gesture not in {"switch_mode", "increase", "decrease", "toggle"}:
         raise ValueError("Unknown gesture")
+
+    light_command = None
+
     with lock:
+        prev_on = state["light_on"]
+        prev_brightness = state["brightness"]
+
         state["last_gesture"] = gesture
         if gesture == "switch_mode":
             state["mode"] = "light" if state["mode"] == "music" else "music"
@@ -118,6 +125,18 @@ def apply_action(gesture):
             key = "volume" if state["mode"] == "music" else "brightness"
             state[key] = max(0, min(100, state[key] + (10 if gesture == "increase" else -10)))
 
+        if state["light_on"] != prev_on or state["brightness"] != prev_brightness:
+            light_command = {
+                "on": state["light_on"],
+                "brightness": state["brightness"],
+            }
+
+    return light_command
+
+# temp function until hardware integration 
+def preview_light_command(command):
+    print(f"Light command preview: On: {command['on']}, Brightness: {command['brightness']}%")
+    return "Hardware integration pending"
 
 class Handler(BaseHTTPRequestHandler):
     def respond(self, code, payload, content_type="application/json"):
@@ -152,9 +171,10 @@ class Handler(BaseHTTPRequestHandler):
             self.respond(404, {"error": "Not found"})
 
     def do_POST(self):
-        if self.path not in {"/api/action", "/api/dataset/arm", "/api/dataset/review"}:
+        if self.path not in {"/api/action", "/api/dataset/arm", "/api/dataset/review", "/api/player-state"}:
             self.respond(404, {"error": "Not found"})
             return
+        
         # This dashboard is local-only; reject cross-site browser requests.
         if self.headers.get("Sec-Fetch-Site") == "cross-site":
             self.respond(403, {"error": "Local requests only"})
@@ -163,18 +183,51 @@ class Handler(BaseHTTPRequestHandler):
             size = int(self.headers.get("Content-Length", "0"))
             if not 0 < size <= 1024:
                 raise ValueError("Invalid body length")
+            
             payload = json.loads(self.rfile.read(size))
+
             if not isinstance(payload, dict):
                 raise ValueError("Expected an object")
             if self.path == "/api/dataset/arm":
                 dataset.arm(payload)
             elif self.path == "/api/dataset/review":
                 dataset.review(payload)
+            elif self.path == "/api/player-state":
+                # define allowed fields
+                allowed_fields = {"playing", "volume", "muted"}
+
+                # reject empty payload and unsupported fields 
+                if not payload or not set(payload).issubset(allowed_fields): 
+                    raise ValueError("Empty payload or unexpected field")
+
+                updates = {}
+
+                for field, value in payload.items():
+                    # validate field 
+                    if field == "playing" or field == "muted":
+                        if not type(value) is bool:
+                            raise ValueError("Expected a boolean for playing/muted")
+
+                    elif field == "volume":
+                        if not type(value) is int or value > 100 or value < 0:
+                            raise ValueError("Expected an integer from 0 to 100 for volume")
+
+                    updates[field] = value
+                
+                # aquire lock and assign updated playback values 
+                with lock:
+                    state.update(updates)
             else:
                 if not isinstance(payload.get("gesture"), str):
                     raise ValueError("Expected a gesture string")
-                apply_action(payload["gesture"])
+                command = apply_action(payload["gesture"])
+                if (command) is not None:
+                    command_preview = preview_light_command(command)
+                    with lock:
+                        state['light_status'] = command_preview
+
             self.respond(200, {"ok": True})
+            
         except (ValueError, TypeError) as error:
             self.respond(400, {"error": str(error)})
         except OSError:
