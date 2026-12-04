@@ -1,10 +1,10 @@
 # Gesture-controlled remote
 
-## Current progress: recording tools and manual music playback
+## Current progress: recording, manual playback, and offline gesture recognition
 
 Use `server.py` with `web/index.html`, `web/main.js`, `web/dataset.js`, and `web/style.css`. This setup receives and saves motion windows over MQTT, provides labeled recording and signal-review tools, and controls local audio playback in the browser. Manual Music-mode controls and the built-in player exchange playback, volume, and mute state with the Python server.
 
-Gesture recognition and gesture-driven playback are not implemented yet. Light-mode controls currently change requested software state only; MQTT light-command publishing and physical LED feedback still need integration. Real gesture-data collection and hardware verification remain separate from laptop-only tests. Person A reports firmware work through Day 8; that does not establish end-to-end compatibility with this server.
+`recognition.py` provides offline DTW gesture prediction from saved labeled windows and optional, explicitly requested action sending to the server. Live MQTT windows are not connected to recognition yet; that is Day 6 work. Light-mode controls produce requested software state and terminal command previews; MQTT light-command publishing and physical LED feedback still need integration. Real gesture-data collection and hardware verification remain separate from laptop-only tests. Person A reports firmware work through Day 8; that does not establish end-to-end compatibility with this server.
 
 `receiver.py` and `templates/index.html` are the alternative earlier implementation. Do not run `receiver.py` alongside `server.py`: both default to port 8000. The current `send_test.py` sends sensor windows for `server.py`, rather than the gesture messages expected by `receiver.py`.
 
@@ -122,6 +122,71 @@ Day 3 tooling can be checked with `.\.venv\Scripts\python.exe -m unittest -v tes
 Every valid incoming motion window is also automatically appended to the raw log, `data/recording.jsonl`, independently of labeled acceptance or discard. The folder and file are created on the first successful save. Each line is a separate JSON object containing `received_at` (laptop reception time in seconds) and `window` (the incoming sensor message).
 
 Dashboard counts reset when the server restarts. The recording file persists, and later windows append to it. The `data/` folder is excluded from version control.
+
+## Day 5: offline gesture recognition and replay
+
+The offline pipeline is:
+
+```text
+Labeled training records -> validation -> preprocessing -> stored templates
+Saved replay window -> same preprocessing -> DTW against each template
+                    -> closest template's label -> action preview
+```
+
+`recognition.py` includes:
+
+- A JSONL loader that validates metadata, labels, split, and motion-window format. Invalid records include their filename and line number in the error; missing files are reported rather than treated as empty data.
+- Fixed preprocessing in axis order `ax, ay, az, gx, gy, gz`: acceleration is divided by 9.81 and gyroscope values by 1.0. It preserves all 100 samples, gravity, orientation, and the original raw recordings. These scales are an initial baseline, not tuned model parameters.
+- One template per accepted training recording, retaining its label and record/performer/session identifiers. Evaluation records cannot be used to build templates.
+- DTW using six-axis squared sample differences, accumulated over the best timing alignment, followed by a square root. Smaller distance means a closer match; distance is not a confidence percentage.
+- Nearest-template prediction. Exact ties keep the first template. There is currently no uncertainty threshold, so unrelated movement can still receive a gesture label.
+- Action mapping: `switch_mode`, `increase`, `decrease`, and `toggle` map to their corresponding server actions; predicted `idle` and `ordinary_movement` produce no action.
+
+No additional dependencies beyond the existing requirements are needed. Run the commands below from the project folder.
+
+### Preview saved windows
+
+For a pipeline check using the existing training file:
+
+```powershell
+.\.venv\Scripts\python.exe recognition.py --replay data/dataset/train.jsonl --replay-split train
+```
+
+Preview mode does not contact the action endpoint or prompt to send actions. It does not require a running broker, server, or browser. Output includes template/replay counts and one JSON result per window: `record_id`, `expected_label`, `predicted_label`, `DTW distance`, `template_id`, and `action` (`null` means no action).
+
+The template file defaults to `data/dataset/train.jsonl` relative to `recognition.py`. Use `--train PATH` to override it. `--replay` is required; `--replay-split` defaults to `evaluation`. Explicit relative paths are resolved from the terminal's current folder.
+
+### Replay independent evaluation recordings
+
+After collecting a separate evaluation file:
+
+```powershell
+.\.venv\Scripts\python.exe recognition.py --train data/dataset/train.jsonl --replay data/dataset/evaluation.jsonl --replay-split evaluation
+```
+
+Evaluation replay rejects record IDs or session IDs shared with training. Training replay permits overlap and labels its results as a pipeline check rather than evaluation accuracy. Preserve genuinely separate collection sessions; changing IDs on copied recordings does not create independent evaluation data.
+
+Exclude practice sessions with `--exclude-session practice-03`; repeat the option for additional sessions. Exclusions apply to both training and replay inputs. Excluding all training examples produces an error because templates are required. Empty replay data also produces an error. Keep evaluation recordings out of template selection and preprocessing/threshold tuning.
+
+### Explicitly send predicted actions
+
+Start the broker and `server.py` using the startup instructions above. For music testing, open the dashboard, select a supported local audio file, choose Music mode, and set volume below its maximum.
+
+```powershell
+.\.venv\Scripts\python.exe recognition.py --replay data/dataset/train.jsonl --replay-split train --send-actions
+```
+
+Only `--send-actions` enables sending. Each actionable result waits for Enter before POSTing `{"gesture": action}` to `http://127.0.0.1:8000/api/action`, with a five-second timeout. No-action results neither prompt nor send. Actions come from predicted labels, not expected labels. The server's current mode determines whether an action affects music or requested light state. Light actions currently produce terminal previews only.
+
+`Server accepted action` means the endpoint returned `{"ok": true}`; it does not confirm audible playback or physical LED operation. HTTP/connection failures and invalid confirmations stop replay with an error. Requests are not automatically retried, since repeating toggle or mode-switch actions could undo the original action.
+
+### Verification and remaining work
+
+Code checks have covered loader validation and exclusions, preprocessing, small DTW examples, self-matching, nearest-template/tie behavior, action mapping, overlap rules, and mocked HTTP sending/failure behavior. Mocked requests do not establish real server-to-player delivery.
+
+Before marking laptop tooling verified, run preview mode and confirm no outputs change; then use explicit sending and check one requested change per Enter. Stop the server and confirm sending reports a connection error without a success message or automatic retry.
+
+The current practice dataset contains synthetic `test-remote` examples labeled `increase`. Self-matching at distance zero checks the pipeline, not gesture-recognition accuracy. Real examples of all gestures, idle, and ordinary movement, independent evaluation, and confusion analysis remain pending. Live recognition and music integration are Day 6 work; rejection and repeated-trigger handling are later reliability work. Recording files remain local under the ignored `data/` folder and must be supplied separately on another machine.
 
 ## Stop and restart
 
