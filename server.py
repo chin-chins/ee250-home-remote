@@ -2,13 +2,14 @@
 import argparse
 import json
 import logging
-import math
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import paho.mqtt.client as mqtt
+from motion_schema import validate_window
+from recognition import load_records, build_templates, predict_gesture, prediction_to_action
 # import dataset.py to access Dataset class and quality_report func 
 from dataset import Dataset
 
@@ -24,30 +25,8 @@ state = {
     "last_gesture": None, "motion_windows": 0, "last_motion_at": None,
     "last_device": None, "invalid_messages": 0,
     "recording_state": "Waiting for data",
-    "recorded_windows": 0,
+    "recorded_windows": 0, "last_recognition": None,
 }
-
-
-def validate_window(msg):
-    if not isinstance(msg, dict) or msg.get("schema_version") != 1:
-        raise ValueError("Expected schema_version 1")
-    for key in ("device_id", "boot_id"):
-        if not isinstance(msg.get(key), str) or not msg[key] or len(msg[key]) > 64:
-            raise ValueError(f"Invalid {key}")
-    for key in ("seq", "t0_ms"):
-        if type(msg.get(key)) is not int or msg[key] < 0:
-            raise ValueError(f"Invalid {key}")
-    if msg.get("sample_rate_hz") != 50 or msg.get("units") != {"accel": "m/s^2", "gyro": "rad/s"}:
-        raise ValueError("Expected 50 Hz and SI units")
-    samples = msg.get("samples")
-    if not isinstance(samples, list) or len(samples) != 100:
-        raise ValueError("Expected exactly 100 samples")
-    for row in samples:
-        if not isinstance(row, list) or len(row) != 6:
-            raise ValueError("Expected six axes per sample")
-        if any(type(v) not in (int, float) or not math.isfinite(v) for v in row):
-            raise ValueError("Samples must contain finite numbers")
-
 
 def on_connect(client, userdata, flags, reason_code, properties):
     with lock:
@@ -99,10 +78,45 @@ def on_message(client, userdata, message):
             state["recording_state"] = "Saved successfully"
             state["recorded_windows"] += 1
             
-    except (ValueError, TypeError, KeyError):
+    except (ValueError, TypeError, KeyError, OverflowError):
         logging.warning("Rejected invalid motion window")
         with lock:
             state["invalid_messages"] += 1
+        return
+
+    try:
+        # retrieve templates from userdata 
+        templates = userdata["templates"]
+
+        # predict using validated window
+        prediction = predict_gesture(msg, templates)
+        print(prediction["label"])
+        print(f"{prediction["distance"]:.3f}")
+
+        # map predicted label to action 
+        action = prediction_to_action(prediction["label"])
+
+        if action is None:
+            print("No action requested")
+        else:
+            light_command = apply_action(action)
+
+            if light_command is not None:
+                status = preview_light_command(light_command)
+                with lock:
+                    state["light_status"] = status
+
+            print(f"Processed action: {action}")
+
+        with lock:
+            state["last_recognition"] = {
+                "label": prediction["label"],
+                "distance": prediction["distance"],
+                "action": action
+            }
+
+    except (ValueError, TypeError, KeyError, OverflowError):
+        logging.exception("Could not recognize motion window")
 
 
 def apply_action(gesture):
@@ -241,10 +255,31 @@ def main():
     parser.add_argument("--mqtt-port", type=int, default=1883)
     parser.add_argument("--port", type=int, default=8000)
     args = parser.parse_args()
+
+    # determine training-file path
+    TRAINING_FILE = ROOT / "data" / "dataset" / "train.jsonl"
+
+    try:
+        # load training records 
+        records = load_records(TRAINING_FILE, "train")
+        # build templates from those records 
+        templates = build_templates(records)
+    except (OSError, ValueError) as error:
+        # display useful startup error 
+        parser.exit(1, f"Could not load training templates: {error}\n")
+    
+    # print # of temps loaded 
+    print(f"Loaded {len(templates)} training templates")
+
+    # create MQTT client 
     client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
     client.on_connect = on_connect
     client.on_disconnect = on_disconnect
     client.on_message = on_message
+
+    # attach templates to clients user data 
+    client.user_data_set({"templates": templates})
+
     client.reconnect_delay_set(min_delay=1, max_delay=30)
     client.connect_async(args.mqtt_host, args.mqtt_port, 30)
     client.loop_start()

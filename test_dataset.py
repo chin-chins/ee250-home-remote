@@ -9,6 +9,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
+from unittest.mock import patch
 
 import server
 from dataset import Dataset
@@ -79,18 +80,49 @@ class DatasetTests(unittest.TestCase):
     def test_mqtt_validation_precedes_capture_and_keeps_raw_recording(self):
         old_dataset, old_file = server.dataset, server.RECORDING_FILE
         old_state = copy.deepcopy(server.state)
+
+        templates = [{"record_id": "test-template"}]
+        userdata = {"templates": templates}
         try:
             server.dataset = self.dataset
             server.RECORDING_FILE = self.root / "raw.jsonl"
             self.dataset.arm(CONFIG)
-            invalid = window()
-            invalid["boot_id"] = 0
-            server.on_message(None, None, SimpleNamespace(payload=json.dumps(invalid).encode()))
-            self.assertIsNotNone(self.dataset.armed)
-            self.assertIsNone(self.dataset.pending)
-            server.on_message(None, None, SimpleNamespace(payload=json.dumps(window()).encode()))
-            self.assertIsNotNone(self.dataset.pending)
-            self.assertEqual(json.loads(server.RECORDING_FILE.read_text())["window"], window())
+            prediction = {
+                "label": "increase",
+                "distance": 0.25,
+                "template_record_id": "test-template",
+            }
+
+            with patch("server.predict_gesture", return_value=prediction) as mock_predict:
+                # invalid input should stop before capture or recognition.
+                invalid = window()
+                invalid["boot_id"] = 0
+
+                server.on_message(
+                    None,
+                    userdata,
+                    SimpleNamespace(payload=json.dumps(invalid).encode()),
+                )
+
+                self.assertIsNotNone(self.dataset.armed)
+                self.assertIsNone(self.dataset.pending)
+                mock_predict.assert_not_called()
+
+                # valid input should be captured, saved, and sent to recognition.
+                valid = window()
+
+                server.on_message(
+                    None,
+                    userdata,
+                    SimpleNamespace(payload=json.dumps(valid).encode()),
+                )
+
+                self.assertIsNotNone(self.dataset.pending)
+                self.assertEqual(
+                    json.loads(server.RECORDING_FILE.read_text())["window"],
+                    valid,
+                )
+                mock_predict.assert_called_once_with(valid, templates)
         finally:
             server.dataset, server.RECORDING_FILE = old_dataset, old_file
             server.state.clear()

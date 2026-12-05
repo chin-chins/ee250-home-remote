@@ -1,4 +1,4 @@
-"""Day 5: load labeled gesture recordings. AI-assisted implementation.
+"""Day 5: load labeled gesture recordings. Partially AI-assisted implementaion.
 
 This module currently handles loading only; preprocessing and DTW come next.
 """
@@ -9,7 +9,7 @@ from pathlib import Path
 import math 
 
 from dataset import LABELS
-from server import validate_window
+from motion_schema import validate_window
 from urllib.request import Request, urlopen
 
 
@@ -167,6 +167,9 @@ def predict_gesture(window, templates):
         if dist < best_dist:
             best_dist = dist
             best_temp = temp
+
+    if best_temp is None or not math.isfinite(best_dist):
+        raise ValueError("No finite template match found")
 
     result = {
         "label": best_temp["label"],

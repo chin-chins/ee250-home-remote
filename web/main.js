@@ -73,9 +73,21 @@ async function refresh() {
             `${state.light_on ? 'On' : 'Off'} · ${state.brightness}%`;
         document.querySelector('#light-status').textContent =
             state.light_status;
-        document.querySelector('#last').textContent = state.last_gesture
-            ? `Last manual test: ${state.last_gesture}`
-            : 'No gesture tested yet';
+
+        const recognition = state.last_recognition
+        const lastDisplay = document.querySelector('#last')
+
+        if (recognition === null) {
+            lastDisplay.textContent = 'No live gesture recognized yet';
+        }
+        else {
+            const distance = recognition.distance.toFixed(3);
+            const action = recognition.action ?? 'No action';
+
+            lastDisplay.textContent = 
+                `Recognized: ${recognition.label} · DTW distance: ${distance} · Requested action: ${action}`;
+        }
+        
         document.querySelector('#error').textContent = '';
     } 
     
