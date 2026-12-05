@@ -1,229 +1,201 @@
 # Gesture-controlled remote
 
-## Current progress: recording, manual playback, and offline gesture recognition
+An EE250 project that uses an ESP32 and an MPU-6050 motion sensor to control browser music playback and an LED on a second ESP32. The Python server recognizes gestures using dynamic time warping (DTW), owns the active mode, and routes actions to the selected output.
 
-Use `server.py` with `web/index.html`, `web/main.js`, `web/dataset.js`, and `web/style.css`. This setup receives and saves motion windows over MQTT, provides labeled recording and signal-review tools, and controls local audio playback in the browser. Manual Music-mode controls and the built-in player exchange playback, volume, and mute state with the Python server.
+```text
+Remote ESP32 + IMU -> MQTT -> Python DTW + mode/action logic
+                                      |-> Browser music player
+                                      |-> MQTT -> Output ESP32 + LED (integration pending)
+```
 
-`recognition.py` provides offline DTW gesture prediction from saved labeled windows and optional, explicitly requested action sending to the server. Live MQTT windows are not connected to recognition yet; that is Day 6 work. Light-mode controls produce requested software state and terminal command previews; MQTT light-command publishing and physical LED feedback still need integration. Real gesture-data collection and hardware verification remain separate from laptop-only tests. Person A reports firmware work through Day 8; that does not establish end-to-end compatibility with this server.
+**AI assistance:** This project's code was written with some AI assistance. Acknowledgement is listed in the project files.
 
-`receiver.py` and `templates/index.html` are the alternative earlier implementation. Do not run `receiver.py` alongside `server.py`: both default to port 8000. The current `send_test.py` sends sensor windows for `server.py`, rather than the gesture messages expected by `receiver.py`.
+## Current status
 
-## First-time setup on Windows
+| Area | Implemented | Remaining |
+| --- | --- | --- |
+| Motion reception | MQTT validation, connection indicators, raw recording | Verify real ESP32 delivery and timing |
+| Dataset tools | Single-window capture, six-axis plots, accept/discard, performer/session metadata, training/evaluation separation | Collect and review real examples from both performers |
+| Recognition | Shared preprocessing, nearest-template DTW, offline replay, live MQTT recognition | Real-data evaluation, uncertainty rejection, stronger repeated-trigger handling |
+| Music and modes | Local audio player, manual and live-prediction action paths, Music/Light switching, active-mode display, volume limits, player-state reporting | Verify real gesture-to-audio behavior |
+| Lights | Server-side requested on/off and brightness, limits, terminal command previews | Publish MQTT commands and consume confirmed LED state |
+| Firmware | Partner branch contains IMU sampling/window publishing, LED PWM/command handling, and reconnection/status code | Build, flash, hardware verification, and reliability fixes |
 
-Install Python, then open PowerShell in the project folder. If `.venv` does not exist, create it:
+The reviewed firmware is on `origin/firmware/person-a` at `cb49027`; it has not been merged into this checkout. Its default motion schema matches the server in source review. Remote online-status messages exceed the firmware's current buffer, and the server does not yet subscribe to device status or light state. End-to-end hardware operation is unverified. Temperature control remains an optional, unimplemented feature.
+
+The current local practice training set contains two synthetic `test-remote` examples labeled `increase`. This checks the pipeline only; it cannot demonstrate the other gestures or recognition accuracy. Data files are ignored by Git and must be supplied separately on another machine.
+
+## Controls and responsibilities
+
+| Gesture/action | Music mode | Light mode |
+| --- | --- | --- |
+| `switch_mode` | Switch to Light | Switch to Music |
+| `increase` | Raise volume by 10 percentage points | Raise requested brightness by 10 percentage points |
+| `decrease` | Lower volume by 10 percentage points | Lower requested brightness by 10 percentage points |
+| `toggle` | Play/pause | Request LED on/off |
+
+Volume and brightness stay within 0–100. The server starts in Music mode with volume and brightness at 50%, playback paused, and the requested light off. Switching mode does not also adjust an output. `idle` and `ordinary_movement` predictions request no action.
+
+Person A develops the C/ESP-IDF firmware, IMU sampling, MQTT communication, and LED control. Person B develops the Python server, recording tools, DTW recognition, browser music player, dashboard, and software tests. Both handle integration, real-data collection, evaluation, and the demonstration.
+
+## Setup and startup on Windows
+
+Run commands in PowerShell from the project folder. The current development environment uses Python 3.14.2. Create an environment if needed and install the runtime dependencies:
 
 ```powershell
 python -m venv .venv
-```
-
-Install dependencies into that environment:
-
-```powershell
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
-The commands below use the environment's Python directly, so activation is unnecessary. Dependencies are `paho-mqtt` for MQTT communication and `amqtt` for the local broker.
+Dependencies are `paho-mqtt` 2.1.0 for MQTT and `amqtt` 0.11.3 for the local broker. DTW uses Python's standard library. A browser with local audio-file support is required for playback; ESP-IDF is required separately for firmware builds.
 
-## Start and test locally
+**Training-file prerequisite:** `server.py` loads `data/dataset/train.jsonl` at startup and requires at least one valid training record. Missing, invalid, or empty training data stops startup before the dashboard opens. On a fresh checkout, obtain a compatible training file from the team first. There is currently no recording-only startup mode. Synthetic practice templates must stay separate from the final real dataset.
 
-Open three PowerShell terminals in the project folder.
+Start the broker in terminal 1:
 
-1. In terminal 1, start the broker and leave it running:
-
-   ```powershell
-   .\.venv\Scripts\python.exe broker.py
-   ```
-
-2. In terminal 2, start the server and leave it running:
-
-   ```powershell
-   .\.venv\Scripts\python.exe server.py
-   ```
-
-3. Open [the dashboard](http://127.0.0.1:8000) in a browser. Confirm the MQTT broker shows Connected.
-
-4. In terminal 3, publish a simulated motion window:
-
-   ```powershell
-   .\.venv\Scripts\python.exe send_test.py
-   ```
-
-5. Confirm Motion windows and the saved-window count each increase by one, the device is `test-remote`, and recording shows Saved successfully. Repeat the publisher command to send another window.
-
-The publisher sends one message containing 100 six-axis samples representing two seconds at 50 Hz. It publishes all samples at once; it does not read a physical sensor.
-
-## Local music playback
-
-1. In the dashboard's Music Player section, choose a local audio file supported by your browser. The file is played through a temporary browser URL; it is not uploaded to the Python server. Refreshing the page requires selecting the file again.
-2. Use the built-in audio controls to play, pause, seek, change volume, or mute. Selecting a different file pauses the old track and reports paused state to the server; the new track does not automatically start.
-3. In Music mode, the dashboard's **Toggle** button requests play/pause. **Increase** and **Decrease** adjust volume by 10 percentage points, bounded to 0–100. Use **Switch mode** to return to Music if Light is active. Light-mode buttons do not control the audio player.
-4. The music card shows the browser player's actual playing/paused state and rounded volume percentage. The current display labels audio **Muted** when either the player's mute setting is enabled or volume is 0%; otherwise it shows **Unmuted**. With no audio source, it shows **No file selected**. The label combines two conditions: setting volume to zero does not enable the player's separate mute setting, and raising volume restores sound only if that mute setting is disabled.
-
-The dashboard polls server state once per second. Built-in player events update the music card locally and report changes to the server. Requests are queued, and refresh checks avoid applying a response made stale by a newer local update. Expected-state checks avoid reporting server-requested player changes back unnecessarily.
-
-### Playback and reporting errors
-
-- **Audio status** displays the selected filename, a request to select a file, or a playback-specific error.
-- **Reporting status** separately displays Sending server update, Server update confirmed, or a failure explaining that browser and server state may differ. Confirmation refers to the completed request; it is not a guarantee that all earlier failed updates were recovered.
-- **Dashboard connection errors** indicate that server state cannot be fetched. Broker connection status describes the server's MQTT connection, not whether audio is playing.
-
-Requesting playback without a selected file reports `playing: false` instead of attempting playback. A failed `play()` call or an audio loading/decoding error displays an error, blocks further automatic play attempts, and attempts to report `playing: false`. Selecting a new file or explicitly pressing the dashboard's Music-mode Toggle button clears the block. Use that existing Toggle button for retry; there is no separate retry control. Browser playback restrictions or an unsupported file may still cause the retry to fail.
-
-An audio error can appear alongside **Server update confirmed**: the file failed to load or play, but the server successfully accepted the paused-state report. The confirmation does not indicate successful playback.
-
-Once the page is loaded, built-in player controls and the music card can continue working while the server is unavailable. Dashboard action buttons require the server, and player changes cannot be confirmed there during an outage. Failed updates are not automatically replayed after reconnection; later polling may reapply the server's last known state. A playback report in the console means a request was processed by the queue, not that audio necessarily played.
-
-### Player-state endpoint
-
-`POST /api/player-state` accepts a nonempty JSON object containing any subset of:
-
-| Field | Accepted value |
-| --- | --- |
-| `playing` | Boolean |
-| `volume` | Integer from 0 to 100, inclusive; booleans are rejected |
-| `muted` | Boolean |
-
-Unknown fields and invalid values receive HTTP 400. All supplied fields are validated before updating server state under the shared lock. Valid requests receive HTTP 200 with `{"ok": true}`. The endpoint records browser state; it does not verify physical audio output.
-
-### Manual music checks
-
-These are verification steps, not a claim that every case has passed:
-
-- Select a supported track; check built-in and Music-mode dashboard play/pause controls, then let a short track end and confirm paused state.
-- Change volume using both control paths. Check the 0% and 100% limits and the current Muted label at 0%. Verify that raising volume restores sound when the mute setting is disabled, while explicitly enabled mute remains active regardless of volume.
-- Change tracks during playback. Confirm the new track remains paused and the selected filename updates.
-- Refresh without selecting a file and press Toggle. Confirm the selection prompt appears and the dashboard does not remain Playing.
-- Trigger a playback failure, confirm automatic attempts are blocked, and verify that a new file selection or Music-mode Toggle allows a deliberate retry.
-- Leave the dashboard open, stop the Python server, and use the built-in player controls. Confirm the music card still updates and reporting errors do not overwrite the filename or playback error. Restart the server and inspect state before continuing.
-- Test partial player-state updates and confirm empty objects, unknown fields, out-of-range volume, and incorrect types return HTTP 400 without partially changing state.
-
-## Recordings
-
-### Day 3: labeled dataset
-
-Restart `server.py` after updating it, then refresh the dashboard. The **Labeled dataset** section captures one window at a time without changing the firmware message format.
-
-1. Enter a performer ID and a unique session ID (letters, numbers, underscores, or hyphens).
-2. Choose `switch_mode`, `increase`, `decrease`, `toggle`, `idle`, or `ordinary_movement` and select Training or Evaluation.
-3. Click **Capture next window**, then send a window. For a laptop-only practice run, run `send_test.py` once. Practice recordings are synthetic; use session IDs such as `synthetic-practice` and keep them out of the real gesture dataset.
-4. Inspect all six plots and the displayed metadata. Check for empty signals, flat peaks suggesting clipping, and inconsistent gesture shape or timing. Click **Accept labeled window** to save, or **Discard window** to try again. A capture does not automatically repeat.
-5. Repeat for each label and both performers. Use distinct sessions for evaluation; never reuse evaluation recordings for training or threshold tuning. Record idle and ordinary movements in both sets.
-
-Accepted windows append to `data/dataset/train.jsonl` or `data/dataset/evaluation.jsonl`. Each includes a record ID, gesture label, performer ID, session ID, reception time, original window, and basic quality hints. `data/dataset/sessions.json` locks each session to one performer and one split, including after restarting. Use a new session ID to change performer or split. Saved windows can be inspected using the latest-30 selector; all accepted windows remain on disk. Existing unlabeled recordings are preserved and are not automatically treated as training data.
-
-An armed capture or unaccepted preview is held in memory and is lost when the server stops. Accepted recordings persist. The ordinary raw recording below continues independently, including discarded previews. Do not import that raw log directly into training/evaluation.
-
-The plots assume axis order `ax, ay, az, gx, gy, gz`; confirm this with Person A. Automatic hints identify all-zero or nearly constant windows, not recognition accuracy or definitive clipping. Exact clipping checks require the sensor's configured measurement range. Flat individual axes can be normal, especially for idle recordings. Inspect consistency across saved examples before collecting a larger batch.
-
-Capture begins with the next complete valid incoming window; there is no remote start trigger. Coordinate timing with the sender so the gesture fits inside the two-second window. This tool cannot establish that synthetic data or an arbitrary rolling window contains a correctly aligned real gesture.
-
-Day 3 tooling can be checked with `.\.venv\Scripts\python.exe -m unittest -v test_dataset`. Real collection of all labels from both people, signal review, and usable training/evaluation sessions still require hardware and team participation.
-
-Every valid incoming motion window is also automatically appended to the raw log, `data/recording.jsonl`, independently of labeled acceptance or discard. The folder and file are created on the first successful save. Each line is a separate JSON object containing `received_at` (laptop reception time in seconds) and `window` (the incoming sensor message).
-
-Dashboard counts reset when the server restarts. The recording file persists, and later windows append to it. The `data/` folder is excluded from version control.
-
-## Day 5: offline gesture recognition and replay
-
-The offline pipeline is:
-
-```text
-Labeled training records -> validation -> preprocessing -> stored templates
-Saved replay window -> same preprocessing -> DTW against each template
-                    -> closest template's label -> action preview
+```powershell
+.\.venv\Scripts\python.exe broker.py
 ```
 
-`recognition.py` includes:
+Start the server in terminal 2:
 
-- A JSONL loader that validates metadata, labels, split, and motion-window format. Invalid records include their filename and line number in the error; missing files are reported rather than treated as empty data.
-- Fixed preprocessing in axis order `ax, ay, az, gx, gy, gz`: acceleration is divided by 9.81 and gyroscope values by 1.0. It preserves all 100 samples, gravity, orientation, and the original raw recordings. These scales are an initial baseline, not tuned model parameters.
-- One template per accepted training recording, retaining its label and record/performer/session identifiers. Evaluation records cannot be used to build templates.
-- DTW using six-axis squared sample differences, accumulated over the best timing alignment, followed by a square root. Smaller distance means a closer match; distance is not a confidence percentage.
-- Nearest-template prediction. Exact ties keep the first template. There is currently no uncertainty threshold, so unrelated movement can still receive a gesture label.
-- Action mapping: `switch_mode`, `increase`, `decrease`, and `toggle` map to their corresponding server actions; predicted `idle` and `ordinary_movement` produce no action.
+```powershell
+.\.venv\Scripts\python.exe server.py
+```
 
-No additional dependencies beyond the existing requirements are needed. Run the commands below from the project folder.
+Open [the dashboard](http://127.0.0.1:8000) and confirm the broker shows Connected. In terminal 3, send one synthetic two-second motion window:
 
-### Preview saved windows
+```powershell
+.\.venv\Scripts\python.exe send_test.py
+```
 
-For a pipeline check using the existing training file:
+Motion windows and saved counts should each increase by one, the device should be `test-remote`, and recording should show Saved successfully. This also invokes live recognition and can change application state; a synthetic prediction is not a real gesture result. The publisher sends all 100 samples in one message and does not read hardware.
+
+Server options are `--mqtt-host` (default `127.0.0.1`), `--mqtt-port` (1883), and `--port` (8000). The dashboard listens on localhost. Press Ctrl+C to stop the server and broker. Restart the server after Python changes or training-file updates; refresh the browser after web changes. Refreshing clears the selected audio file.
+
+## Music player and dashboard
+
+Select a supported local audio file in **Music Player**. Audio stays in the browser and is not uploaded. Use the built-in player controls or the dashboard's Music-mode Toggle/Increase/Decrease buttons. Selecting another track pauses playback; it does not start the new track automatically.
+
+The dashboard polls server state once per second. Player events report playing, volume, and mute state back to the server; queued updates and stale-response checks help keep the two views synchronized. The music card displays the browser player's actual state. Its Muted label means either explicit mute is enabled or volume is zero; increasing volume restores sound only when explicit mute is disabled.
+
+**Audio status** reports the file or playback error. **Reporting status** reports whether a server update succeeded. A server confirmation does not prove audible playback. No selected file, failed playback, or a decoding error causes a paused-state report. After a playback failure, select another file or press Music-mode Toggle to retry deliberately; automatic playback attempts remain blocked until then.
+
+Built-in player controls can continue working during a server outage, but dashboard buttons and state reporting require the server. Failed reports are not automatically replayed after reconnection, and later polling may reapply old server state. Inspect the player and reporting status before continuing.
+
+Light controls currently change requested software state and print a terminal preview. The displayed light setting is not confirmation of physical LED output. The broker indicator describes the server's broker connection, not either ESP32's availability.
+
+## Recording and labeled datasets
+
+Every valid incoming window is appended to `data/recording.jsonl` with laptop `received_at` time and the original `window`. Raw logging continues independently of labeled capture, including discarded previews. Counts reset on server restart; saved files persist.
+
+To create labeled records:
+
+1. Enter performer and session IDs using letters, numbers, underscores, or hyphens. Choose Training or Evaluation and one of `switch_mode`, `increase`, `decrease`, `toggle`, `idle`, or `ordinary_movement`.
+2. Click **Capture next window** and perform a gesture inside the next complete two-second window. Capture has no remote start trigger; coordinate timing with the sender.
+3. Inspect the six plots, metadata, and quality hints. **Accept labeled window** saves it; **Discard window** allows another attempt. Each capture is explicitly armed once.
+4. Collect every label from both performers, including idle and ordinary movement. Use independent sessions for evaluation; keep evaluation data out of template building and tuning.
+
+Accepted records go to `data/dataset/train.jsonl` or `evaluation.jsonl` and include record/performer/session IDs, label, split, reception time, original window, and quality hints. `sessions.json` locks each session to one performer and one split across restarts. Use a new session ID to change either. The selector displays the latest 30 accepted records; older records remain on disk.
+
+Armed captures and unaccepted previews are lost on restart. Accepted records persist. Do not treat the raw log or synthetic practice captures as a ready-made real training/evaluation dataset. Quality hints identify all-zero or nearly constant windows; inspect clipping, alignment, and consistency manually. Flat individual axes can be normal.
+
+The firmware defaults to 50% overlap: 100-sample windows with a 50-sample hop. For labeled collection, set its hop to 100 to avoid sharing samples between adjacent windows. Check actual signal alignment before collecting a large batch.
+
+## Gesture recognition and replay
+
+Training and live windows use the same preprocessing in axis order `ax, ay, az, gx, gy, gz`: divide acceleration by 9.81 and gyro values by 1.0. All 100 samples, gravity, orientation, and raw recordings are preserved. Each accepted training record becomes a template.
+
+DTW accumulates squared six-axis sample differences along the best timing alignment, then takes the square root. The nearest template supplies the label; exact ties keep the first template. Smaller distance means a closer match, not a confidence percentage. There is no uncertainty threshold, so unrelated movement can still produce an action.
+
+The live server validates, captures/logs, and classifies incoming MQTT windows, then applies the predicted action. The dashboard shows the label, distance, requested action, and processing status. A one-second cooldown suppresses actions arriving less than one second after the previous processed live action; manual actions bypass it. Adjacent overlapping windows can still trigger twice, and MQTT duplicate windows are not deduplicated.
+
+Offline preview changes no outputs and needs no running broker, server, or browser. For a training-data pipeline check:
 
 ```powershell
 .\.venv\Scripts\python.exe recognition.py --replay data/dataset/train.jsonl --replay-split train
 ```
 
-Preview mode does not contact the action endpoint or prompt to send actions. It does not require a running broker, server, or browser. Output includes template/replay counts and one JSON result per window: `record_id`, `expected_label`, `predicted_label`, `DTW distance`, `template_id`, and `action` (`null` means no action).
-
-The template file defaults to `data/dataset/train.jsonl` relative to `recognition.py`. Use `--train PATH` to override it. `--replay` is required; `--replay-split` defaults to `evaluation`. Explicit relative paths are resolved from the terminal's current folder.
-
-### Replay independent evaluation recordings
-
-After collecting a separate evaluation file:
+For independent evaluation:
 
 ```powershell
 .\.venv\Scripts\python.exe recognition.py --train data/dataset/train.jsonl --replay data/dataset/evaluation.jsonl --replay-split evaluation
 ```
 
-Evaluation replay rejects record IDs or session IDs shared with training. Training replay permits overlap and labels its results as a pipeline check rather than evaluation accuracy. Preserve genuinely separate collection sessions; changing IDs on copied recordings does not create independent evaluation data.
+Evaluation rejects record IDs or sessions shared with training. Renaming copied recordings does not make them independent. Output includes expected/predicted labels, DTW distance, matching template, action, and aggregate matches. Training self-matches measure pipeline consistency, not accuracy. Use repeatable `--exclude-session SESSION_ID` options to omit practice sessions from both inputs; live startup does not apply these exclusions.
 
-Exclude practice sessions with `--exclude-session practice-03`; repeat the option for additional sessions. Exclusions apply to both training and replay inputs. Excluding all training examples produces an error because templates are required. Empty replay data also produces an error. Keep evaluation recordings out of template selection and preprocessing/threshold tuning.
-
-### Explicitly send predicted actions
-
-Start the broker and `server.py` using the startup instructions above. For music testing, open the dashboard, select a supported local audio file, choose Music mode, and set volume below its maximum.
+To deliberately send replay predictions to the running server, add `--send-actions`:
 
 ```powershell
 .\.venv\Scripts\python.exe recognition.py --replay data/dataset/train.jsonl --replay-split train --send-actions
 ```
 
-Only `--send-actions` enables sending. Each actionable result waits for Enter before POSTing `{"gesture": action}` to `http://127.0.0.1:8000/api/action`, with a five-second timeout. No-action results neither prompt nor send. Actions come from predicted labels, not expected labels. The server's current mode determines whether an action affects music or requested light state. Light actions currently produce terminal previews only.
+Each actionable prediction waits for Enter before posting to `/api/action`; idle/ordinary predictions do not send. HTTP requests time out after five seconds, stop on failure, and are not automatically retried. Server acceptance confirms the request, not audible playback or LED operation. These replay actions use the manual endpoint and bypass the live cooldown.
 
-`Server accepted action` means the endpoint returned `{"ok": true}`; it does not confirm audible playback or physical LED operation. HTTP/connection failures and invalid confirmations stop replay with an error. Requests are not automatically retried, since repeating toggle or mode-switch actions could undo the original action.
+## Motion format and ESP32 integration
 
-### Verification and remaining work
+The server accepts motion on `ee250/v1/remote/motion` with QoS 1:
 
-Code checks have covered loader validation and exclusions, preprocessing, small DTW examples, self-matching, nearest-template/tie behavior, action mapping, overlap rules, and mocked HTTP sending/failure behavior. Mocked requests do not establish real server-to-player delivery.
+| Field | Required value |
+| --- | --- |
+| `schema_version` | Integer `1` |
+| `device_id`, `boot_id` | Nonempty strings, at most 64 characters each |
+| `seq`, `t0_ms` | Nonnegative integers |
+| `sample_rate_hz` | `50` |
+| `units` | `{"accel":"m/s^2","gyro":"rad/s"}` |
+| `samples` | Exactly 100 rows of six finite numbers: ax, ay, az, gx, gy, gz |
 
-Before marking laptop tooling verified, run preview mode and confirm no outputs change; then use explicit sending and check one requested change per Enter. Stop the server and confirm sending reports a connection error without a success message or automatic retry.
+Firmware `t0_ms` is milliseconds since board boot; use `boot_id` to distinguish runs and laptop reception time for wall-clock records. The synthetic publisher instead uses an epoch-based timestamp. Neither field alone establishes actual sampling precision.
 
-The current practice dataset contains synthetic `test-remote` examples labeled `increase`. Self-matching at distance zero checks the pipeline, not gesture-recognition accuracy. Real examples of all gestures, idle, and ordinary movement, independent evaluation, and confusion analysis remain pending. Live recognition and music integration are Day 6 work; rejection and repeated-trigger handling are later reliability work. Recording files remain local under the ignored `data/` folder and must be supplied separately on another machine.
+For hardware testing, use the sensor-publishing firmware, put both ESP32s and the laptop on the same network, and give the firmware the laptop's active Wi-Fi IPv4 address from `ipconfig`: `mqtt://LAPTOP_IPV4:1883`. `127.0.0.1` on a board refers to that board. The broker already binds to `0.0.0.0:1883`; allow inbound TCP 1883 on the private network if needed. It allows anonymous connections and is intended for the trusted project network. Stop the simulated publisher and confirm the real `remote-...` device appears.
 
-## Stop and restart
+The partner firmware also defines `ee250/v1/remote/status`, `ee250/v1/light/status`, `ee250/v1/light/cmd`, and `ee250/v1/light/state`. Light commands require version 1, boolean `on`, numeric `brightness`, and optional `seq`. State reports include the applied setting, PWM duty, clamping, and command-sequence echo. Server publishing, subscriptions, and confirmed/pending/disconnected feedback still need integration.
 
-Press Ctrl+C in the server terminal, then in the broker terminal. Restart with the same commands. Restart the server after changing its Python code; refresh the browser after changing the dashboard HTML, JavaScript, or CSS. Refreshing clears the selected audio file and browser-only playback flags.
+The firmware documentation targets ESP-IDF 5.x; the discovered laptop installation is 6.0.2, so build compatibility is unverified. Firmware source, wiring, and configuration instructions are in `firmware/README.md` on the partner branch; the local `firmware/smoke-test` only provides a heartbeat check.
 
-## Day 2 checks
+## Verification and remaining work
 
-- Valid input: each publisher run increases received and saved counts and adds one recording line.
-- Invalid input: temporarily change `range(100)` to `range(99)` in `send_test.py`. The rejected count should increase without increasing received or saved counts. Restore `range(100)` afterward.
-- Broker reconnection: stop and restart the broker while keeping the server running. Confirm Disconnected then Connected, and publish again to check reception resumes.
-- Server disconnection: stop the server and confirm the dashboard reports it cannot reach the server and recording status becomes unavailable.
-- Persistence: restart the server, publish again, and confirm earlier recording lines remain.
+Run the existing laptop tests:
 
-The user reported these laptop-side checks passed. Real ESP32 reception remains to be tested with Person A.
+```powershell
+.\.venv\Scripts\python.exe -m unittest -v test_dataset test_live_recognition
+```
 
-## Real ESP32 integration: verification pending
+All 15 passed in the December 5 software review. They cover dataset capture/persistence/validation and live action routing, mode behavior, and cooldown with mocked predictions. They do not establish real DTW accuracy, MQTT delivery from hardware, audible playback, or physical LED operation. Earlier laptop reception, reconnection, invalid-input, and persistence checks were reported passing.
 
-Use Person A's current sensor-publishing firmware for this test. The earlier smoke-test firmware only prints a heartbeat. Review the actual firmware message format before testing; reported firmware progress alone does not verify compatibility with the Python server.
+Before declaring the system complete:
 
-Before that test:
+- Build/flash both boards; verify stationary sensor readings, real recording, timing, and physical LED output.
+- Fix the firmware remote-status buffer and connect server light commands/state plus device-status handling.
+- Collect real training and independent evaluation examples from both performers; measure per-gesture accuracy, common confusions, delay, and accidental actions.
+- Add/tune uncertainty rejection and handling for overlapping or duplicate windows; verify one action per gesture.
+- Test player failures, output limits, power cycles, network recovery, and a complete Music -> Light -> Music demonstration from a fresh start.
 
-- Confirm axis order, units, timestamp meaning, topic, sample rate, and window length with Person A. `server.py` currently requires schema version 1, nonempty string `device_id` and `boot_id`, nonnegative integer `seq` and `t0_ms`, 100 six-axis samples at 50 Hz, acceleration in `m/s^2`, and angular velocity in `rad/s`.
-- Put the ESP32 and laptop on the same network.
-- The broker listener in `broker.py` already uses `0.0.0.0:1883` to accept local-network connections. Restart the broker if its configuration changes.
-- Run `ipconfig` and give Person A the laptop's active Wi-Fi IPv4 address. The ESP32 uses that address, port 1883, and topic `ee250/v1/remote/motion`. It must not use `127.0.0.1` as the laptop address.
-- If needed, allow incoming TCP port 1883 through Windows Firewall for the private network. This development broker allows anonymous connections; keep it on the trusted project network.
-- Keep the laptop server using its default local broker address. Stop the simulated publisher during the hardware test and confirm real readings reach the dashboard and recording file.
+## Files and interfaces
+
+| File | Purpose |
+| --- | --- |
+| `broker.py` | Local MQTT broker |
+| `server.py` | HTTP dashboard/API, MQTT reception, live recognition, mode/action state |
+| `motion_schema.py` | Shared motion-window validator |
+| `dataset.py` | Labeled capture, review, metadata, persistence, quality hints |
+| `recognition.py` | Preprocessing, DTW templates, prediction, offline replay |
+| `send_test.py` | One synthetic MQTT window |
+| `web/` | Current dashboard, music player, dataset plots, styles |
+| `test_dataset.py`, `test_live_recognition.py` | Existing laptop tests |
+| `firmware/` | Local smoke test; full node projects are on the partner branch |
+
+`GET /api/state` returns application state; `GET /api/dataset` returns capture and dataset state. `POST /api/action` accepts a `gesture` action. Dataset capture/review use `/api/dataset/arm` and `/api/dataset/review`. `POST /api/player-state` accepts a nonempty subset of boolean `playing`, integer `volume` from 0–100, and boolean `muted`; unknown fields/types are rejected with HTTP 400 before any state changes. Successful posts return `{"ok":true}`.
+
+`receiver.py` and `templates/index.html` are the legacy implementation, with a different gesture-message format and an additional Flask dependency not included in the current requirements. Use `server.py` with `web/`; both servers default to port 8000. `PROJECT_DECISIONS.md` preserves historical planning and may describe issues already resolved. `build_schedule_docx.py` is an optional schedule-export helper requiring `python-docx`, not a runtime dependency.
 
 ## Troubleshooting
 
-- Connection refused when publishing: confirm the broker is running on port 1883.
-- Port 8000 already in use: stop the other server instance, especially `receiver.py`.
-- Rejected invalid motion window: compare the published JSON with `validate_window()` in `server.py`; check metadata, units, and all 100 six-axis rows.
-- Save failed: inspect the server terminal for the file error and confirm the recording location is writable.
-- Dashboard buttons work but no motion arrives: manual controls do not test MQTT reception. Run the publisher and watch the Motion windows count.
-- Music will not start: select a supported local file, inspect Audio status, and retry deliberately with Music-mode Toggle. Check Reporting status separately for server-update failures.
-- Music card changes while the server is stopped: this is expected; it displays local player state. A reporting failure means server state may differ.
-- Console says playback reports completed but no song plays: the queue also handles manual actions and paused-state corrections. Check the actual player, music card, and error messages.
-
-See `PROJECT_DECISIONS.md` for the server/dashboard direction and important planned changes.
+- **Server exits before opening the dashboard:** inspect the training-file error; valid templates are required at startup.
+- **Connection refused:** start the broker. For hardware, check laptop IPv4, network access, and private-network firewall rules.
+- **Port 8000 occupied:** stop the other server instance, particularly the legacy receiver.
+- **Invalid motion window:** compare the payload with `motion_schema.validate_window`; inspect shape, metadata, units, and finite values.
+- **Recording fails:** check terminal errors and write access to `data/`.
+- **No real data:** manual buttons only test application controls. Watch motion counts, device identity, and saved windows.
+- **Music does not play:** choose a supported file and inspect Audio status separately from Reporting status; retry with Music-mode Toggle.
+- **Light display changes but LED does not:** the server light path currently produces previews; physical integration remains pending.
