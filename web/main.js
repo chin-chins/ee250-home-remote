@@ -50,6 +50,18 @@ async function refresh() {
 
         // connection and incoming motion
         document.querySelector('#mode').textContent = state.mode.toUpperCase();
+        const modeCard = document.querySelector('#mode-card');
+        const modeDescription = document.querySelector('#mode-description');
+
+        modeCard.dataset.mode = state.mode;
+
+        if (state.mode === "music"){
+            modeDescription.textContent = "Gestures control play, pause, and volume.";
+        }
+        else if (state.mode === "light") {
+            modeDescription.textContent = "Gestures control light on/off and brightness.";
+        }
+        
         document.querySelector('#broker').textContent =
             state.broker_connected ? 'Connected' : 'Disconnected';
         document.querySelector('#windows').textContent = state.motion_windows;
@@ -85,7 +97,8 @@ async function refresh() {
             const action = recognition.action ?? 'No action';
 
             lastDisplay.textContent = 
-                `Recognized: ${recognition.label} · DTW distance: ${distance} · Requested action: ${action}`;
+                `Recognized: ${recognition.label} · DTW distance: ${distance} · Requested action: ${action}
+                · Status: ${recognition.status}`;
         }
         
         document.querySelector('#error').textContent = '';

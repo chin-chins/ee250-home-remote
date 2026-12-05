@@ -14,9 +14,10 @@
     <p>Test the controls and check incoming motion data.</p>
     <!-- Connection and incoming motion -->
     <div class="grid">
-        <section>
+        <section id="mode-card">
             Active mode
             <strong id="mode">—</strong>
+            <small id="mode-description">Waiting for server state</small>
         </section>
         <section>
             MQTT broker
@@ -84,7 +85,10 @@
     
     <!-- Manual controls -->
     <h2>Manual gesture tests</h2>
-    <p>These buttons update software demo state. Gesture recognition, audio playback, and physical LED control are not connected yet.</p>
+    <p>
+        Use the manual controls to adjust music playback, switch modes, and change
+        requested light settings. Physical light integration is still pending.
+    </p>
     <div>
         <button data-gesture="switch_mode">Switch mode</button>
         <button data-gesture="increase">Increase +10</button>

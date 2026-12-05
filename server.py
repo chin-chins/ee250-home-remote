@@ -18,6 +18,7 @@ ROOT = Path(__file__).parent
 RECORDING_FILE = ROOT / "data" / "recording.jsonl"
 dataset = Dataset(ROOT / "data" / "dataset")
 lock = threading.Lock()
+COOLDOWN_SECONDS = 1.0
 state = {
     "broker_connected": False, "mode": "music", "volume": 50,
     "playing": False, "muted": False, "brightness": 50, "light_on": False,
@@ -26,6 +27,7 @@ state = {
     "last_device": None, "invalid_messages": 0,
     "recording_state": "Waiting for data",
     "recorded_windows": 0, "last_recognition": None,
+    "last_live_action_at": None,
 }
 
 def on_connect(client, userdata, flags, reason_code, properties):
@@ -97,23 +99,41 @@ def on_message(client, userdata, message):
         action = prediction_to_action(prediction["label"])
 
         if action is None:
+            action_status = "no_action"
             print("No action requested")
         else:
-            light_command = apply_action(action)
+            # get current monotonic time 
+            now = time.monotonic()
 
-            if light_command is not None:
-                status = preview_light_command(light_command)
+            with lock:
+                last_action_at = state["last_live_action_at"]
+
+            if last_action_at is not None and now - last_action_at < COOLDOWN_SECONDS:
+                action_status = "cooldown"
+                print(f"Skipped action during cooldown: {action}")
+            else:
+                light_command = apply_action(action)
+
                 with lock:
-                    state["light_status"] = status
+                    state["last_live_action_at"] = now
 
-            print(f"Processed action: {action}")
+                if light_command is not None:
+                    status = preview_light_command(light_command)
+                    with lock:
+                        state["light_status"] = status
+
+                action_status = "processed"
+                print(f"Processed action: {action}")
 
         with lock:
             state["last_recognition"] = {
                 "label": prediction["label"],
                 "distance": prediction["distance"],
-                "action": action
+                "action": action,
+                "status": action_status,
             }
+
+        # read last_live_action_at
 
     except (ValueError, TypeError, KeyError, OverflowError):
         logging.exception("Could not recognize motion window")

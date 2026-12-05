@@ -74,3 +74,13 @@ input, select { font: inherit; padding: 8px; max-width: 100%; box-sizing: border
 canvas { width: 100%; height: 135px; background: #101b26; }
 button:disabled { opacity: .45; cursor: default; }
 #dataset-error { color: #ffb1a4; }
+
+#mode-card[data-mode="music"]{
+    border-color: #0b7975;
+    background-color: #10251f;
+}
+
+#mode-card[data-mode="light"]{
+    border-color: #d79f26;
+    background-color: #242510;
+}
