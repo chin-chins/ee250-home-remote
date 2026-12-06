@@ -15,6 +15,7 @@ from motion_schema import validate_window
 from recognition import load_records, build_templates, predict_gesture, prediction_to_action
 # import dataset.py to access Dataset class and quality_report func 
 from dataset import Dataset
+from hardware_bridge import HardwareBridge, TOPICS
 
 PREFIX = "ee250/v1"
 ROOT = Path(__file__).parent
@@ -23,10 +24,12 @@ dataset = Dataset(ROOT / "data" / "dataset")
 lock = threading.Lock()
 COOLDOWN_SECONDS = 1.0
 MAX_SEEN_WINDOWS = 512
+IDLE_WINDOWS_TO_REARM = 2
+hardware = HardwareBridge()
+action_lock = threading.Lock()
 state = {
     "broker_connected": False, "mode": "music", "volume": 50,
     "playing": False, "muted": False, "brightness": 50, "light_on": False,
-    "light_status": "Hardware integration pending",
     "last_gesture": None, "motion_windows": 0, "last_motion_at": None,
     "last_device": None, "invalid_messages": 0,
     "recording_state": "Waiting for data",
@@ -36,22 +39,73 @@ state = {
 }
 
 def on_connect(client, userdata, flags, reason_code, properties):
+    hardware.connection(client, not reason_code.is_failure)
     with lock:
         state["broker_connected"] = not reason_code.is_failure
     if not reason_code.is_failure:
         client.subscribe(f"{PREFIX}/remote/motion", qos=1)
+        for topic in TOPICS:
+            client.subscribe(topic, qos=1)
 
 
 def on_disconnect(client, userdata, flags, reason_code, properties):
+    hardware.connection(client, False)
     with lock:
         state["broker_connected"] = False
 
+def get_gesture_gate(window, userdata):
+    gates = userdata.setdefault("gesture_gates", {})
+
+    key = (window["device_id"], window["boot_id"])
+
+    return gates.setdefault(key, {
+        "armed": True,
+        "idle_count": 0,
+        "last_seq": None,
+    })
+
+def evaluate_gesture_gate(gate, window, label, action):
+    current_seq = window["seq"]
+    prev_seq = gate["last_seq"]
+
+    if prev_seq is not None and current_seq <= prev_seq:
+        return "out_of_order"
+
+    if prev_seq is not None and current_seq > prev_seq + 1:
+        gate["idle_count"] = 0
+
+    gate["last_seq"] = current_seq
+
+    if label == "idle":
+        gate["idle_count"] += 1
+        if gate["idle_count"] >= IDLE_WINDOWS_TO_REARM:
+            gate["armed"] = True
+        return "no_action"
+
+    gate["idle_count"] = 0
+
+    if label == "unknown":
+        return "rejected"
+
+    if action is None:
+        return "no_action"
+
+    if not gate["armed"]:
+        return "gesture_active"
+
+    return "ready"
 
 def on_message(client, userdata, message):
     try:
         if len(message.payload) > 65536:
             raise ValueError("Payload too large")
         msg = json.loads(message.payload)
+        topic = getattr(message, "topic", f"{PREFIX}/remote/motion")
+        if topic in TOPICS:
+            hardware.receive(topic, msg, getattr(message, "retain", False))
+            return
+        if topic != f"{PREFIX}/remote/motion":
+            return
         validate_window(msg)
 
         # window duplicate check
@@ -110,7 +164,7 @@ def on_message(client, userdata, message):
             state["recorded_windows"] += 1
             
     except (ValueError, TypeError, KeyError, OverflowError):
-        logging.warning("Rejected invalid motion window")
+        logging.warning("Rejected invalid MQTT message")
         with lock:
             state["invalid_messages"] += 1
         return
@@ -131,12 +185,11 @@ def on_message(client, userdata, message):
         # map predicted label to action 
         action = prediction_to_action(prediction["label"])
 
-        if prediction["label"] == "unknown":
-            action_status = "rejected"
-            print("Rejected motion: closest template exceeds distance threshold")
-        elif action is None:
-            action_status = "no_action"
-            print("No action requested")
+        gate = get_gesture_gate(msg, userdata)
+        decision = evaluate_gesture_gate(gate, msg, prediction["label"], action)
+
+        if decision != "ready":
+            action_status = decision
         else:
             # get current monotonic time 
             now = time.monotonic()
@@ -148,15 +201,11 @@ def on_message(client, userdata, message):
                 action_status = "cooldown"
                 print(f"Skipped action during cooldown: {action}")
             else:
-                light_command = apply_action(action)
+                perform_action(action)
+                gate["armed"] = False
 
                 with lock:
                     state["last_live_action_at"] = now
-
-                if light_command is not None:
-                    status = preview_light_command(light_command)
-                    with lock:
-                        state["light_status"] = status
 
                 action_status = "processed"
                 print(f"Processed action: {action}")
@@ -203,10 +252,13 @@ def apply_action(gesture):
 
     return light_command
 
-# temp function until hardware integration 
-def preview_light_command(command):
-    print(f"Light command preview: On: {command['on']}, Brightness: {command['brightness']}%")
-    return "Hardware integration pending"
+# shared action path for dashboard and live recognition
+def perform_action(gesture):
+    # serialize HTTP and recognition actions so commands preserve request order
+    with action_lock:
+        command = apply_action(gesture)
+        if command is not None:
+            hardware.send(command)
 
 class Handler(BaseHTTPRequestHandler):
     def respond(self, code, payload, content_type="application/json"):
@@ -224,6 +276,7 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path == "/api/state":
             with lock:
                 snapshot = dict(state)
+            snapshot.update(hardware.snapshot())
             snapshot["dataset_revision"] = f"{dataset.instance_id}:{dataset.revision}"
             self.respond(200, snapshot)
         elif self.path == "/api/dataset":
@@ -290,11 +343,7 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 if not isinstance(payload.get("gesture"), str):
                     raise ValueError("Expected a gesture string")
-                command = apply_action(payload["gesture"])
-                if (command) is not None:
-                    command_preview = preview_light_command(command)
-                    with lock:
-                        state['light_status'] = command_preview
+                perform_action(payload["gesture"])
 
             self.respond(200, {"ok": True})
             
@@ -357,6 +406,7 @@ def main():
         "templates": templates,
         "record_only": args.record_only, 
         "seen_windows": OrderedDict(),
+        "gesture_gates": {},
         "max_distance": args.max_distance,
     })
 

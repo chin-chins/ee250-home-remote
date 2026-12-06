@@ -89,6 +89,12 @@ async function refresh() {
             `${state.light_on ? 'On' : 'Off'} · ${state.brightness}%`;
         document.querySelector('#light-status').textContent =
             state.light_status;
+        document.querySelector('#remote-status').textContent = `Remote: ${state.remote_status}`;
+        document.querySelector('#light-node-status').textContent = `Light node: ${state.light_node_status}`;
+        const reported = state.light_reported;
+        document.querySelector('#light-reported').textContent = reported
+            ? `Last reported: ${reported.on ? 'On' : 'Off'} · ${reported.brightness}% · PWM ${reported.duty}/${reported.duty_max} · ${reported.device_id}${reported.retained ? ' (stored report)' : ''}`
+            : 'No output state received';
 
         const recognition = state.last_recognition
         const lastDisplay = document.querySelector('#last')
@@ -119,6 +125,9 @@ async function refresh() {
         document.querySelector('#error').textContent =
             'Cannot reach the server. Check that it is running.';
         document.querySelector('#broker').textContent = 'Unknown';
+        document.querySelector('#remote-status').textContent = 'Remote: status unavailable';
+        document.querySelector('#light-node-status').textContent = 'Light node: status unavailable';
+        document.querySelector('#light-status').textContent = 'Output confirmation unavailable';
         document.querySelector('#recording_state').textContent =
             'Status unavailable';
         if (window.datasetUnavailable) window.datasetUnavailable();
