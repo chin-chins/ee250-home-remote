@@ -55,15 +55,15 @@
             const ctx = canvas.getContext('2d');
             
             // canvas style 
-            ctx.strokeStyle = '#345067';
+            ctx.strokeStyle = '#b1c9df';
             ctx.strokeRect(48, 10, 752, 110);
-            ctx.fillStyle = '#afc2d4';
+            ctx.fillStyle = '#385b7b';
             ctx.font = '12px system-ui';
             ctx.fillText(max.toFixed(2), 2, 20);
             ctx.fillText(min.toFixed(2), 2, 119);
             ctx.fillText('0 s', 48, 141);
             ctx.fillText(`${(values.length-1)/record.window.sample_rate_hz} s`, 760, 141);
-            ctx.strokeStyle = '#68e0c2';
+            ctx.strokeStyle = '#155bd1';
             ctx.beginPath();
 
             // draw the signal line graph, scaling to fit the canvas
@@ -73,7 +73,10 @@
                 if (i === 0) ctx.moveTo(x,y); else ctx.lineTo(x,y);
             });
             ctx.stroke();
-            $('signal-plots').append(title, canvas);
+            const panel = document.createElement('div');
+            panel.className = 'signal-plot';
+            panel.append(title, canvas);
+            $('signal-plots').append(panel);
         });
     }
 

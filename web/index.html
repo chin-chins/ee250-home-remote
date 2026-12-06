@@ -1,118 +1,305 @@
 <!doctype html>
 <!-- Written with AI assistance. -->
 <html lang="en">
-<head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Gesture Remote · Dataset</title>
-    <link rel="stylesheet" href="style.css">
-    <script src="/main.js" defer></script>
-    <script src="/dataset.js" defer></script>
-</head>
-<body>
-    <div class="tag">EE250 / GESTURE REMOTE</div>
-    <h1>Gesture remote</h1>
-    <p>Test the controls and check incoming motion data.</p>
-    <!-- Connection and incoming motion -->
-    <div class="grid">
-        <section id="mode-card">
-            Active mode
-            <strong id="mode">—</strong>
-            <small id="mode-description">Waiting for server state</small>
-        </section>
-        <section>
-            MQTT broker
-            <strong id="broker">Connecting…</strong>
-            <small id="remote-status">Remote: awaiting status</small>
-            <small id="light-node-status">Light node: awaiting status</small>
-        </section>
-        <section>
-            Motion windows
-            <strong id="windows">0</strong>
-            <small id="motion">No samples received</small>
-        </section>
-    </div>
 
-    <section>
-        Recording
-        <strong id="recording_state">Waiting for data</strong>
-        <small id="recording_count">0 windows saved this run</small>
-    </section>
+    <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <meta name="theme-color" content="#2e6088">
+        <title>Gesture Remote · Dashboard</title>
+        <link rel="stylesheet" href="/style.css">
+        <script src="/main.js" defer></script>
+        <script src="/dataset.js" defer></script>
+    </head>
+    <body>
+        <a class="skip-link" href="#overview">
+            Skip to dashboard
+        </a>
 
-    <section>
-        <h2>Labeled dataset</h2>
-        <p>Choose the metadata, then capture the next incoming two-second window. Review its signals before saving. Stop the simulated publisher when collecting real gestures.</p>
-        
-        <!-- recording form -->
-        <form id="capture-form">
-            <div class="grid">
-                <label>Performer ID <input name="performer_id" required pattern="[A-Za-z0-9_-]{1,64}" placeholder="person-b"></label>
-                <label>Session ID <input name="session_id" required pattern="[A-Za-z0-9_-]{1,64}" placeholder="person-b-session-01"></label>
-                <label>Gesture <select name="label">
-                    <option>switch_mode</option>
-                    <option>increase</option>
-                    <option>decrease</option>
-                    <option>toggle</option>
-                    <option>idle</option>
-                    <option>ordinary_movement</option>
-                </select></label>
-                <label>Recording set <select name="split"><option value="train">Training</option><option value="evaluation">Evaluation</option></select></label>
+        <!-- Collapsible sidebar: branding, navigation, and project footer. -->
+        <aside id="sidebar" class="sidebar" aria-label="Project navigation">
+            <div class="brand-row">
+                <a class="brand" href="#overview" aria-label="Gesture Remote home">
+                    <span class="brand-mark" aria-hidden="true">g<span>.</span></span>
+                    <span class="brand-name">Gesture<br>Remote</span>
+                </a>
+                <button
+                    id="sidebar-toggle"
+                    class="sidebar-toggle"
+                    type="button"
+                    aria-expanded="true"
+                    aria-controls="sidebar"
+                    aria-label="Collapse sidebar"
+                    title="Collapse sidebar"
+                >
+                    <span aria-hidden="true">‹</span>
+                </button>
             </div>
-            <p>A session stays assigned to one performer and one set. Use a new session ID for evaluation.</p>
-            <button id="capture" type="submit">Capture next window</button>
-        </form>
+            <!-- Links scroll to the overview, controls, and dataset tools. -->
+            <nav aria-label="Dashboard sections">
+                <a class="nav-link active" href="#overview" aria-current="location" title="Overview">
+                    <span class="nav-icon" aria-hidden="true">▦</span>
+                    <span class="nav-label">Overview</span>
+                </a>
+                <a class="nav-link" href="#controls" title="Music and lights">
+                    <span class="nav-icon" aria-hidden="true">♫</span>
+                    <span class="nav-label">Music &amp; lights</span>
+                </a>
+                <a class="nav-link" href="#data-testing" title="Data and testing">
+                    <span class="nav-icon" aria-hidden="true">⌁</span>
+                    <span class="nav-label">Data &amp; testing</span>
+                </a>
+            </nav>
+            <div class="sidebar-footer">
+                <span class="project-dot" aria-hidden="true"></span>
+                <span class="nav-label">EE250 · Gesture control</span>
+            </div>
+        </aside>
+        <main class="main-content">
 
-        <p id="capture-status" role="status">Loading dataset…</p>
-        <button id="accept" disabled>Accept labeled window</button>
-        <button id="discard" disabled>Discard window</button>
-        <button id="cancel" disabled>Cancel capture</button>
+            <header id="overview" class="page-header" tabindex="-1">
+                <span class="header-label">CONTROL DASHBOARD</span>
+            </header>
 
-        <p id="dataset-error" role="alert"></p>
-        <p id="dataset-counts"></p>
-        <label>Inspect saved recording (latest 30) <select id="saved-window"><option value="">Pending capture / no selection</option></select></label>
-        <p id="plot-info">No window selected.</p>
-        <p id="quality"></p>
-        <div id="signal-plots"></div>
-        <p>Each plot uses its own vertical scale. Flat axes can be normal. Check for missing motion, repeated flat peaks, or inconsistent timing and shape. Clipping limits depend on the IMU range; inspect peaks manually until that range is confirmed. Axis order shown assumes ax, ay, az, gx, gy, gz; confirm with Person A.</p>
-    </section>
+            <!-- summary cards: current mode, connections, and motion windows -->
+            <div class="overview-grid">
 
-    <!-- Audio player -->
-    <section>
-        <h2>Music Player</h2>
-        <label for="audio-file">Choose an audio file</label>
-        <input type="file" id="audio-file" accept="audio/*">
-        <audio id="audio-player" controls></audio>
-        <p id="audio-status">No audio file selected</p>
-        <p id="reporting-status" role="status"></p>
-    </section>
-    
-    <!-- Manual controls -->
-    <h2>Manual gesture tests</h2>
-    <p>
-        Use the manual controls to adjust music playback, switch modes, and change
-        requested light settings. Check output-node feedback for confirmation.
-    </p>
-    <div>
-        <button data-gesture="switch_mode">Switch mode</button>
-        <button data-gesture="increase">Increase +10</button>
-        <button data-gesture="decrease">Decrease −10</button>
-        <button data-gesture="toggle">Toggle</button>
-    </div>
-    <p id="error" role="alert"></p>
+                <!-- current gesture mode and manual mode-switch button -->
+                <section id="mode-card" class="summary-card" aria-labelledby="mode-heading">
+                    <div class="card-topline">
+                        <h2 id="mode-heading">Gesture mode</h2>
+                    </div>
+                    <strong id="mode" class="summary-value">—</strong>
+                    <small id="mode-description">Waiting for server state</small>
+                    <button class="mode-switch" data-gesture="switch_mode" disabled>Switch mode</button>
+                </section>
 
-    <!-- Output state -->
-    <div class="grid">
-        <section>
-            Music · browser player
-            <strong id="music">—</strong>
-        </section>
-        <section>
-            Light · requested setting
-            <strong id="light">—</strong>
-            <small id="light-status">No light command sent</small>
-            <small id="light-reported">No output state received</small>
-        </section>
-    </div>
-    <footer id="last">No live gesture recognized yet</footer>
-</body>
+                <!-- Separate status indicators for the broker and both devices. -->
+                <section class="summary-card connections-card" aria-labelledby="connections-heading">
+                    <div class="card-topline">
+                        <h2 id="connections-heading">Connections</h2>
+                    </div>
+                    <div class="connection-row">
+                        <span>MQTT broker</span>
+                        <span id="broker" class="status-badge" data-status="unknown">Connecting…</span>
+                    </div>
+                    <div class="connection-row">
+                        <span>Motion remote</span>
+                        <span id="remote-status" class="status-badge" data-status="unknown">Awaiting status</span>
+                    </div>
+                    <div class="connection-row">
+                        <span>Light node</span>
+                        <span id="light-node-status" class="status-badge" data-status="unknown">Awaiting status</span>
+                    </div>
+                </section>
+
+                <!-- Received motion count and most recent sample information. -->
+                <section class="summary-card" aria-labelledby="windows-heading">
+                    <div class="card-topline">
+                        <h2 id="windows-heading">Motion windows</h2>
+                    </div>
+                    <strong id="windows" class="summary-value">0</strong>
+                    <small id="motion">No samples received</small>
+                    <span class="card-footnote">Incoming motion · this session</span>
+                </section>
+            </div>
+
+            <!-- Server and action errors. -->
+            <p id="error" role="alert"></p>
+
+            <!-- Music and light control section. -->
+            <div id="controls" class="section-heading controls-heading">
+                <div>
+                    <h2 class="header-label">Music &amp; lights</h2>
+                </div>
+            </div>
+            <div class="controls-grid">
+
+                <!-- Music: local file selection, playback, volume, and feedback. -->
+                <section id="music-card" class="panel output-card" aria-labelledby="music-heading">
+                    <div class="output-heading">
+                        <span class="output-icon" aria-hidden="true">♫</span>
+                        <div>
+                            <span class="eyebrow">BROWSER PLAYER</span>
+                            <h3 id="music-heading">Set the soundtrack</h3>
+                        </div>
+                        <span id="music-mode-label" class="mode-label">Music mode</span>
+                    </div>
+                    <strong id="music" class="output-value">No file selected</strong>
+                    <label class="file-label" for="audio-file">
+                        Choose a local audio file
+                        <input type="file" id="audio-file" accept="audio/*">
+                    </label>
+                    <audio id="audio-player" controls preload="metadata"></audio>
+                    <div class="button-row">
+                        <button data-gesture="toggle" data-control-mode="music" disabled>Play / pause</button>
+                        <button
+                            class="secondary"
+                            data-gesture="decrease"
+                            data-control-mode="music"
+                            disabled
+                            aria-label="Decrease music volume by 10 percentage points"
+                        >
+                            Volume −10
+                        </button>
+                        <button
+                            class="secondary"
+                            data-gesture="increase"
+                            data-control-mode="music"
+                            disabled
+                            aria-label="Increase music volume by 10 percentage points"
+                        >
+                            Volume +10
+                        </button>
+                    </div>
+                    <p id="music-control-hint" class="control-hint">Waiting for server state.</p>
+                    <p id="audio-status" class="feedback">No audio file selected</p>
+                    <p id="reporting-status" class="feedback" role="status"></p>
+                </section>
+
+                <!-- Light: requested setting, brightness controls, and confirmed output. -->
+                <section id="light-card" class="panel output-card" aria-labelledby="light-heading">
+                    <div class="output-heading">
+                        <span class="output-icon" aria-hidden="true">☼</span>
+                        <div>
+                            <span class="eyebrow">OUTPUT NODE</span>
+                            <h3 id="light-heading">Find your brightness</h3>
+                        </div>
+                        <span id="light-mode-label" class="mode-label">Light mode</span>
+                    </div>
+                    <span class="field-caption">Requested setting</span>
+                    <strong id="light" class="output-value">—</strong>
+                    <label class="brightness-label" for="brightness-meter">
+                        Brightness
+                        <span id="brightness-value">50%</span>
+                    </label>
+                    <meter id="brightness-meter" min="0" max="100" value="50">50%</meter>
+                    <div class="button-row">
+                        <button data-gesture="toggle" data-control-mode="light" disabled>Toggle light</button>
+                        <button
+                            class="secondary"
+                            data-gesture="decrease"
+                            data-control-mode="light"
+                            disabled
+                            aria-label="Decrease brightness by 10 percentage points"
+                        >
+                            Dim −10
+                        </button>
+                        <button
+                            class="secondary"
+                            data-gesture="increase"
+                            data-control-mode="light"
+                            disabled
+                            aria-label="Increase brightness by 10 percentage points"
+                        >
+                            Brighten +10
+                        </button>
+                    </div>
+                    <p id="light-control-hint" class="control-hint">Waiting for server state.</p>
+                    <p id="light-status" class="feedback" role="status">No light command sent</p>
+                    <p id="light-reported" class="reported-state">No output state received</p>
+                </section>
+            </div>
+
+            <!-- Latest gesture prediction and action status. -->
+            <section class="gesture-panel" aria-labelledby="gesture-heading">
+                <div>
+                    <h2 id="gesture-heading">Latest gesture</h2>
+                </div>
+                <p id="last" role="status">No live gesture recognized yet</p>
+            </section>
+
+            <!-- Data and testing section heading. -->
+            <div class="section-heading data-heading">
+                <div>
+                    <h2 class="header-label">Data &amp; testing</h2>
+                </div>
+            </div>
+
+            <!-- Raw recording status and saved-window count. -->
+            <section class="panel recording-panel" aria-label="Recording status">
+                <div>
+                    <span class="eyebrow">RECORDING STATUS</span>
+                    <strong id="recording_state">Waiting for data</strong>
+                </div>
+                <small id="recording_count">0 windows saved this run</small>
+            </section>
+
+            <!-- Dataset capture, review, and inspection tools. -->
+            <section id="data-testing" class="panel dataset-panel" aria-labelledby="dataset-heading">
+                <div class="section-heading">
+                    <div>
+                        <h2 id="dataset-heading">Gesture recordings</h2>
+                    </div>
+                </div>
+                <p>Choose the metadata, then capture the next incoming two-second window. Review its signals before saving. Stop the simulated publisher when collecting real gestures.</p>
+
+                <!-- Capture metadata: performer, session, gesture, and dataset split. -->
+                <form id="capture-form">
+                    <div class="grid">
+                        <label>
+                            Performer ID
+                            <input
+                                name="performer_id"
+                                required
+                                pattern="[A-Za-z0-9_-]{1,64}"
+                                placeholder="person-b"
+                            >
+                        </label>
+                        <label>
+                            Session ID
+                            <input
+                                name="session_id"
+                                required
+                                pattern="[A-Za-z0-9_-]{1,64}"
+                                placeholder="person-b-session-01"
+                            >
+                        </label>
+                        <label>
+                            Gesture
+                            <select name="label">
+                                <option>switch_mode</option>
+                                <option>increase</option>
+                                <option>decrease</option>
+                                <option>toggle</option>
+                                <option>idle</option>
+                                <option>ordinary_movement</option>
+                            </select>
+                        </label>
+                        <label>
+                            Recording set
+                            <select name="split">
+                                <option value="train">Training</option>
+                                <option value="evaluation">Evaluation</option>
+                            </select>
+                        </label>
+                    </div>
+                    <p>A session stays assigned to one performer and one set. Use a new session ID for evaluation.</p>
+                    <button id="capture" type="submit">Capture next window</button>
+                </form>
+
+                <!-- Capture feedback and accept, discard, or cancel actions. -->
+                <p id="capture-status" role="status">Loading dataset…</p>
+                <button id="accept" disabled>Accept labeled window</button>
+                <button id="discard" disabled>Discard window</button>
+                <button id="cancel" disabled>Cancel capture</button>
+                <p id="dataset-error" role="alert"></p>
+                <p id="dataset-counts"></p>
+
+                <!-- Select a previously accepted recording for inspection. -->
+                <label>
+                    Inspect saved recording (latest 30)
+                    <select id="saved-window">
+                        <option value="">Pending capture / no selection</option>
+                    </select>
+                </label>
+
+                <!-- Recording metadata, quality hints, and six-axis signal plots. -->
+                <p id="plot-info">No window selected.</p>
+                <p id="quality"></p>
+                <div id="signal-plots"></div>
+                <p>Each plot uses its own vertical scale. Flat axes can be normal. Check for missing motion, repeated flat peaks, or inconsistent timing and shape. Clipping limits depend on the IMU range; inspect peaks manually until that range is confirmed. Axis order shown assumes ax, ay, az, gx, gy, gz; confirm with Person A.</p>
+            </section>
+        </main>
+    </body>
 </html>
