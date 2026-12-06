@@ -1,3 +1,4 @@
+# Written with AI assistance.
 import math 
 
 def validate_window(msg):

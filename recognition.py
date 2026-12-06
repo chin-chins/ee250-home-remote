@@ -1,7 +1,5 @@
-"""Day 5: load labeled gesture recordings. Partially AI-assisted implementaion.
-
-This module currently handles loading only; preprocessing and DTW come next.
-"""
+# Written with AI assistance.
+"""Shared DTW gesture recognition, labeled-record loading, and offline replay."""
 
 import argparse
 import json
@@ -153,7 +151,11 @@ def build_templates(records):
 
     return templates
 
-def predict_gesture(window, templates):
+def predict_gesture(window, templates, max_distance=None):
+    if max_distance is not None:
+        if not math.isfinite(max_distance) or max_distance < 0:
+            raise ValueError("max_distance must be finite and nonnegative")
+
     if len(templates) == 0:
         raise ValueError("Training templates are required.")
 
@@ -171,8 +173,13 @@ def predict_gesture(window, templates):
     if best_temp is None or not math.isfinite(best_dist):
         raise ValueError("No finite template match found")
 
+    rejected = (
+        max_distance is not None 
+        and best_dist > max_distance
+    )
+
     result = {
-        "label": best_temp["label"],
+        "label": "unknown" if rejected else best_temp["label"],
         "distance": best_dist,
         "template_record_id": best_temp["record_id"]
     }
@@ -182,16 +189,16 @@ def predict_gesture(window, templates):
 def prediction_to_action(label):
     if label == "increase" or label == "decrease" or label == "toggle" or label == "switch_mode":
         return label
-    elif label == "idle" or label == "ordinary_movement":
+    elif label in {"idle", "ordinary_movement", "unknown"}:
         return None
     else:
         raise ValueError("Label is unknown.")
 
-def replay_records(records, templates):
+def replay_records(records, templates, max_distance=None):
     results = []
 
     for record in records:
-        prediction = predict_gesture(record["window"], templates)
+        prediction = predict_gesture(record["window"], templates, max_distance=max_distance)
         action = prediction_to_action(prediction["label"])
 
         new_result = {
@@ -241,7 +248,17 @@ def main():
     parser.add_argument("--exclude-session", action="append", default=[],
                         help="Session to exclude; repeat this option for more sessions")
     parser.add_argument("--send-actions", action="store_true", help="Send predicted actions to the running local server")
+    parser.add_argument("--max-distance", type=float, default=None, help="Reject predictions above this DTW distance; omitted disables rejection")
     args = parser.parse_args()
+
+    if args.max_distance is not None:
+        if not math.isfinite(args.max_distance) or args.max_distance < 0:
+            parser.error("--max-distance must be finite and nonnegative")
+
+    if args.max_distance is None:
+        print("Uncertain-gesture rejection disabled (no --max-distance supplied)")
+    else:
+        print(f"Maximum accepted DTW distance: {args.max_distance}")
 
     try:
         training_records = load_records(
@@ -283,7 +300,7 @@ def main():
         else:
             print("Training-data replay; not recognition evaluation.")
         
-        results = replay_records(replay_data, templates)
+        results = replay_records(replay_data, templates, max_distance=args.max_distance,)
 
         print(f"Training recordings: {len(training_records)}")
         print(f"Templates: {len(templates)}")

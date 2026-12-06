@@ -1,11 +1,14 @@
-"""Day-one dashboard and MQTT receiver. AI-assisted starter implementation."""
+# Written with AI assistance.
+"""Dashboard/API, MQTT recording, live recognition, and mode/action state."""
 import argparse
 import json
 import logging
 import threading
 import time
+import math
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from collections import OrderedDict
 
 import paho.mqtt.client as mqtt
 from motion_schema import validate_window
@@ -19,6 +22,7 @@ RECORDING_FILE = ROOT / "data" / "recording.jsonl"
 dataset = Dataset(ROOT / "data" / "dataset")
 lock = threading.Lock()
 COOLDOWN_SECONDS = 1.0
+MAX_SEEN_WINDOWS = 512
 state = {
     "broker_connected": False, "mode": "music", "volume": 50,
     "playing": False, "muted": False, "brightness": 50, "light_on": False,
@@ -27,7 +31,8 @@ state = {
     "last_device": None, "invalid_messages": 0,
     "recording_state": "Waiting for data",
     "recorded_windows": 0, "last_recognition": None,
-    "last_live_action_at": None,
+    "last_live_action_at": None, 
+    "recognition_enabled": False, "duplicate_windows": 0,
 }
 
 def on_connect(client, userdata, flags, reason_code, properties):
@@ -48,6 +53,24 @@ def on_message(client, userdata, message):
             raise ValueError("Payload too large")
         msg = json.loads(message.payload)
         validate_window(msg)
+
+        # window duplicate check
+        window_key = (
+            msg["device_id"],
+            msg["boot_id"],
+            msg["seq"],
+        )
+
+        seen_windows = userdata.setdefault("seen_windows", OrderedDict())
+        duplicates = 0
+
+        if window_key in seen_windows:
+            with lock: 
+                state["duplicate_windows"] += 1
+
+            print(f"Skipped duplicate motion window: {window_key}")
+            return
+
         dataset.capture(msg)
 
         with lock:
@@ -74,6 +97,12 @@ def on_message(client, userdata, message):
                 state["recording_state"] = "Save failed"
             return 
 
+        seen_windows[window_key] = None
+
+        if len(seen_windows) > MAX_SEEN_WINDOWS:
+            # removes oldest remembered window
+            seen_windows.popitem(last=False)
+
         print(f"Received motion window {msg['seq']} from {msg['device_id']}")
         
         with lock:
@@ -87,18 +116,25 @@ def on_message(client, userdata, message):
         return
 
     try:
+        # recording complete; skip recognition/automatic actions in recording-only mode
+        if userdata.get("record_only", False):
+            return
+        
         # retrieve templates from userdata 
         templates = userdata["templates"]
 
         # predict using validated window
-        prediction = predict_gesture(msg, templates)
+        prediction = predict_gesture(msg, templates, max_distance=userdata.get("max_distance"))
         print(prediction["label"])
         print(f"{prediction["distance"]:.3f}")
 
         # map predicted label to action 
         action = prediction_to_action(prediction["label"])
 
-        if action is None:
+        if prediction["label"] == "unknown":
+            action_status = "rejected"
+            print("Rejected motion: closest template exceeds distance threshold")
+        elif action is None:
             action_status = "no_action"
             print("No action requested")
         else:
@@ -274,22 +310,41 @@ def main():
     parser.add_argument("--mqtt-host", default="127.0.0.1")
     parser.add_argument("--mqtt-port", type=int, default=1883)
     parser.add_argument("--port", type=int, default=8000)
+    parser.add_argument("--record-only", action="store_true",
+                        help="Collect motion data without loading templates or recognizing gestures.")
+    parser.add_argument("--max-distance", type=float, default=None, help="Reject predictions above this DTW distance; omitted disables rejection")
     args = parser.parse_args()
 
-    # determine training-file path
-    TRAINING_FILE = ROOT / "data" / "dataset" / "train.jsonl"
+    if args.max_distance is not None:
+        if not math.isfinite(args.max_distance) or args.max_distance < 0:
+            parser.error("--max-distance must be finite and nonnegative")
 
-    try:
-        # load training records 
-        records = load_records(TRAINING_FILE, "train")
-        # build templates from those records 
-        templates = build_templates(records)
-    except (OSError, ValueError) as error:
-        # display useful startup error 
-        parser.exit(1, f"Could not load training templates: {error}\n")
-    
-    # print # of temps loaded 
-    print(f"Loaded {len(templates)} training templates")
+    templates = []
+
+    if args.record_only:
+        print("Recording-only mode: gesture recognition disabled")
+    else:
+        # determine training-file path
+        TRAINING_FILE = ROOT / "data" / "dataset" / "train.jsonl"
+        
+        try:
+            # load training records 
+            records = load_records(TRAINING_FILE, "train")
+            # build templates from those records 
+            templates = build_templates(records)
+        except (OSError, ValueError) as error:
+            # display useful startup error 
+            parser.exit(1, f"Could not load training templates: {error}\n")
+            
+        # print # of temps loaded 
+        print(f"Loaded {len(templates)} training templates")
+        if args.max_distance is None:
+            print("Uncertain-gesture rejection disabled (no --max-distance supplied)")
+        else:
+            print(f"Maximum accepted DTW distance: {args.max_distance}")
+
+    with lock:
+        state["recognition_enabled"] = not args.record_only
 
     # create MQTT client 
     client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
@@ -298,7 +353,12 @@ def main():
     client.on_message = on_message
 
     # attach templates to clients user data 
-    client.user_data_set({"templates": templates})
+    client.user_data_set({
+        "templates": templates,
+        "record_only": args.record_only, 
+        "seen_windows": OrderedDict(),
+        "max_distance": args.max_distance,
+    })
 
     client.reconnect_delay_set(min_delay=1, max_delay=30)
     client.connect_async(args.mqtt_host, args.mqtt_port, 30)

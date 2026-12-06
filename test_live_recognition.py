@@ -1,3 +1,4 @@
+# Written with AI assistance.
 import json
 import tempfile
 import unittest
@@ -419,9 +420,14 @@ class LiveRecognitionTests(unittest.TestCase):
             "distance": 0.25,
             "template_record_id": "test-template",
         }
-        message = SimpleNamespace(
-            payload=json.dumps(window()).encode("utf-8")
-        )
+        # distinct windows must reach recognition so this tests cooldown,
+        # rather than returning early because of duplicate suppression.
+        messages = [
+            SimpleNamespace(
+                payload=json.dumps({**window(), "seq": seq}).encode("utf-8")
+            )
+            for seq in range(3)
+        ]
         userdata = {"templates": []}
 
         with (
@@ -430,24 +436,28 @@ class LiveRecognitionTests(unittest.TestCase):
             patch("server.time.monotonic", side_effect=[0.0, 0.5, 1.0]),
         ):  
             # first arrival: clock returns 0.0, action runs
-            server.on_message(None, userdata, message)
+            server.on_message(None, userdata, messages[0])
             self.assertEqual(server.state["volume"], 60)
             self.assertEqual(server.state["last_recognition"]["status"], "processed")
             self.assertEqual(server.state["last_live_action_at"], 0.0)
 
             # second arrival: clock returns 0.5, cooldown skips action
-            server.on_message(None, userdata, message)
+            server.on_message(None, userdata, messages[1])
             self.assertEqual(server.state["volume"], 60)
             self.assertEqual(server.state["last_recognition"]["status"], "cooldown")
             self.assertEqual(server.state["last_live_action_at"], 0.0)
 
             # third arrival: clock returns 1.0, cooldown expired
-            server.on_message(None, userdata, message)
+            server.on_message(None, userdata, messages[2])
             self.assertEqual(server.state["volume"], 70)
             self.assertEqual(server.state["last_recognition"]["status"], "processed")
             self.assertEqual(server.state["last_live_action_at"], 1.0)
 
         self.assertEqual(mock_predict.call_count, 3)
+        self.assertEqual(
+            [call.args[0]["seq"] for call in mock_predict.call_args_list],
+            [0, 1, 2],
+        )
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,3 +1,4 @@
+// Written with AI assistance.
 // flag to ensure only one refresh is in progress at a time 
 let refreshInProgress = false;
 // increases whenever playback report starts 
@@ -55,7 +56,10 @@ async function refresh() {
 
         modeCard.dataset.mode = state.mode;
 
-        if (state.mode === "music"){
+        if (!state.recognition_enabled) {
+            modeDescription.textContent = 
+                "Data collection enabled; automatic gesture actions disabled."
+        } else if (state.mode === "music"){
             modeDescription.textContent = "Gestures control play, pause, and volume.";
         }
         else if (state.mode === "light") {
@@ -89,15 +93,22 @@ async function refresh() {
         const recognition = state.last_recognition
         const lastDisplay = document.querySelector('#last')
 
-        if (recognition === null) {
+        if (!state.recognition_enabled) {
+            lastDisplay.textContent = 
+                'Recording-only mode: recognition disabled; data collection available'
+        } else if (recognition === null) {
             lastDisplay.textContent = 'No live gesture recognized yet';
         }
         else {
             const distance = recognition.distance.toFixed(3);
             const action = recognition.action ?? 'No action';
 
+            const description = recognition.status === "rejected"
+                ? "Rejected uncertain motion"
+                : `Recognized: ${recognition.label}`;
+
             lastDisplay.textContent = 
-                `Recognized: ${recognition.label} · DTW distance: ${distance} · Requested action: ${action}
+                `${description} · DTW distance: ${distance} · Requested action: ${action}
                 · Status: ${recognition.status}`;
         }
         

@@ -1,3 +1,4 @@
+# Written with AI assistance.
 import json, math, time, uuid
 from paho.mqtt.publish import single
 

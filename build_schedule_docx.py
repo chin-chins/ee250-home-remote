@@ -1,3 +1,4 @@
+# Written with AI assistance.
 from pathlib import Path
 import re
 from docx import Document

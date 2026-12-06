@@ -1,3 +1,4 @@
+# Written with AI assistance.
 import paho.mqtt.client as mqtt
 import json
 from flask import Flask, jsonify, render_template

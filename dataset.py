@@ -1,3 +1,4 @@
+# Written with AI assistance.
 """Laptop-side, explicitly reviewed gesture recordings. No firmware dependencies."""
 import json
 import re

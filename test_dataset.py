@@ -1,3 +1,4 @@
+# Written with AI assistance.
 """Run with .venv/Scripts/python.exe -m unittest -v test_dataset."""
 import copy
 import json
@@ -122,7 +123,7 @@ class DatasetTests(unittest.TestCase):
                     json.loads(server.RECORDING_FILE.read_text())["window"],
                     valid,
                 )
-                mock_predict.assert_called_once_with(valid, templates)
+                mock_predict.assert_called_once_with(valid, templates, max_distance=None)
         finally:
             server.dataset, server.RECORDING_FILE = old_dataset, old_file
             server.state.clear()

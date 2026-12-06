@@ -15,7 +15,7 @@ Remote ESP32 + IMU -> MQTT -> Python DTW + mode/action logic
 | Area | Implemented | Remaining |
 | --- | --- | --- |
 | Motion reception | MQTT validation, connection indicators, raw recording | Verify real ESP32 delivery and timing |
-| Dataset tools | Single-window capture, six-axis plots, accept/discard, performer/session metadata, training/evaluation separation | Collect and review real examples from both performers |
+| Dataset tools | Recording-only startup without templates, single-window capture, six-axis plots, accept/discard, performer/session metadata, training/evaluation separation | Collect and review real examples from both performers |
 | Recognition | Shared preprocessing, nearest-template DTW, offline replay, live MQTT recognition | Real-data evaluation, uncertainty rejection, stronger repeated-trigger handling |
 | Music and modes | Local audio player, manual and live-prediction action paths, Music/Light switching, active-mode display, volume limits, player-state reporting | Verify real gesture-to-audio behavior |
 | Lights | Server-side requested on/off and brightness, limits, terminal command previews | Publish MQTT commands and consume confirmed LED state |
@@ -49,7 +49,7 @@ python -m venv .venv
 
 Dependencies are `paho-mqtt` 2.1.0 for MQTT and `amqtt` 0.11.3 for the local broker. DTW uses Python's standard library. A browser with local audio-file support is required for playback; ESP-IDF is required separately for firmware builds.
 
-**Training-file prerequisite:** `server.py` loads `data/dataset/train.jsonl` at startup and requires at least one valid training record. Missing, invalid, or empty training data stops startup before the dashboard opens. On a fresh checkout, obtain a compatible training file from the team first. There is currently no recording-only startup mode. Synthetic practice templates must stay separate from the final real dataset.
+**Choose a startup mode:** Use `--record-only` to open the dashboard and collect data without training templates. It skips training-file loading and disables live gesture recognition and automatic motion-triggered actions, even if a training file already exists. Validation, raw logging, labeled capture/review, and manual dashboard/music controls remain available. Normal startup without the flag loads `data/dataset/train.jsonl` and requires at least one valid training record; missing, invalid, or empty training data stops that startup. Keep synthetic practice recordings separate from the final real dataset.
 
 Start the broker in terminal 1:
 
@@ -57,7 +57,13 @@ Start the broker in terminal 1:
 .\.venv\Scripts\python.exe broker.py
 ```
 
-Start the server in terminal 2:
+Start the server in terminal 2 for data collection:
+
+```powershell
+.\.venv\Scripts\python.exe server.py --record-only
+```
+
+To enable live recognition once valid training recordings are available, stop the server and restart without the flag:
 
 ```powershell
 .\.venv\Scripts\python.exe server.py
@@ -69,9 +75,9 @@ Open [the dashboard](http://127.0.0.1:8000) and confirm the broker shows Connect
 .\.venv\Scripts\python.exe send_test.py
 ```
 
-Motion windows and saved counts should each increase by one, the device should be `test-remote`, and recording should show Saved successfully. This also invokes live recognition and can change application state; a synthetic prediction is not a real gesture result. The publisher sends all 100 samples in one message and does not read hardware.
+Motion windows and saved counts should each increase by one, the device should be `test-remote`, and recording should show Saved successfully. In recording-only mode, the footer identifies recognition as disabled and incoming motion does not trigger actions. In normal mode, this also invokes live recognition and can change application state; a synthetic prediction is not a real gesture result. The publisher sends all 100 samples in one message and does not read hardware.
 
-Server options are `--mqtt-host` (default `127.0.0.1`), `--mqtt-port` (1883), and `--port` (8000). The dashboard listens on localhost. Press Ctrl+C to stop the server and broker. Restart the server after Python changes or training-file updates; refresh the browser after web changes. Refreshing clears the selected audio file.
+Other server options are `--mqtt-host` (default `127.0.0.1`), `--mqtt-port` (1883), and `--port` (8000). The dashboard listens on localhost. Press Ctrl+C to stop the server and broker. Restart after Python changes; refresh the browser after web changes. Saving labeled records does not enable recognition or reload templates automatically: restart without `--record-only` to load the current training file. Refreshing clears the selected audio file.
 
 ## Music player and dashboard
 
@@ -108,7 +114,7 @@ Training and live windows use the same preprocessing in axis order `ax, ay, az, 
 
 DTW accumulates squared six-axis sample differences along the best timing alignment, then takes the square root. The nearest template supplies the label; exact ties keep the first template. Smaller distance means a closer match, not a confidence percentage. There is no uncertainty threshold, so unrelated movement can still produce an action.
 
-The live server validates, captures/logs, and classifies incoming MQTT windows, then applies the predicted action. The dashboard shows the label, distance, requested action, and processing status. A one-second cooldown suppresses actions arriving less than one second after the previous processed live action; manual actions bypass it. Adjacent overlapping windows can still trigger twice, and MQTT duplicate windows are not deduplicated.
+In normal startup mode, the live server validates, captures/logs, and classifies incoming MQTT windows, then applies the predicted action. With `--record-only`, processing ends after capture/logging and recording-counter updates; prediction and automatic actions are skipped. The dashboard shows recognition as disabled rather than waiting for a prediction. During normal recognition, it shows the label, distance, requested action, and processing status. A one-second cooldown suppresses actions arriving less than one second after the previous processed live action; manual actions bypass it. Adjacent overlapping windows can still trigger twice, and MQTT duplicate windows are not deduplicated.
 
 Offline preview changes no outputs and needs no running broker, server, or browser. For a training-data pipeline check:
 
@@ -191,7 +197,8 @@ Before declaring the system complete:
 
 ## Troubleshooting
 
-- **Server exits before opening the dashboard:** inspect the training-file error; valid templates are required at startup.
+- **Server exits with a training-file error:** normal startup requires valid templates. Use `server.py --record-only` to collect data without them, or fix the training file before enabling recognition.
+- **Recordings save but no gestures are predicted:** check whether the server was started with `--record-only`. After collecting valid training records, restart without the flag to enable recognition.
 - **Connection refused:** start the broker. For hardware, check laptop IPv4, network access, and private-network firewall rules.
 - **Port 8000 occupied:** stop the other server instance, particularly the legacy receiver.
 - **Invalid motion window:** compare the payload with `motion_schema.validate_window`; inspect shape, metadata, units, and finite values.

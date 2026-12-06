@@ -1,4 +1,5 @@
-"""Local development MQTT broker. AI-assisted starter implementation."""
+# Written with AI assistance.
+"""Local development MQTT broker."""
 import asyncio
 import logging
 from amqtt.broker import Broker

@@ -1,3 +1,4 @@
+// Written with AI assistance.
 // explicit, single-window captures; all graphs rendered locally 
 // set up private browser state and controls for dataset review/capture 
 (() => {
