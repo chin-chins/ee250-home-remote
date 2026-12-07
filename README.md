@@ -1,5 +1,7 @@
 # Gesture-controlled remote
 
+**Team:** Reyna Patel and Chimdinma Nwamgbe
+
 An EE250 project that uses an ESP32 and an MPU-6050 motion sensor to control browser music playback and an LED on a second ESP32. The Python server recognizes gestures using dynamic time warping (DTW), owns the active mode, and routes actions to the selected output.
 
 ```text

@@ -1,7 +1,8 @@
 """Feeds a serialized window from stdin through the server's validator.
 
-Imports validate_window from server.py rather than restating the rules, so
-the firmware is checked against the code that will actually reject it.
+Imports validate_window from motion_schema.py rather than restating the
+rules, so the firmware is checked against the code that will actually
+reject it.
 
 AI-assisted implementation (see README).
 """
@@ -12,7 +13,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT))
 
-from server import validate_window  # noqa: E402
+from motion_schema import validate_window  # noqa: E402
 
 EXPECTED = {
     "device_id": "remote-a1b2c3",

@@ -33,9 +33,17 @@ still enters download mode with the LED attached.
 
 ## Building
 
-Needs ESP-IDF v5.x. The I2C code compiles against the newer `i2c_master`
-driver on v5.2 and later and falls back to the legacy `i2c` driver on v5.0 and
-v5.1, so either release works.
+Builds on ESP-IDF v5.0 through v6.x, which matters because the two releases
+differ in ways that break naive code.
+
+The I2C code compiles against the newer `i2c_master` driver on v5.2 and later
+and falls back to the legacy `i2c` driver on v5.0 and v5.1. The component
+requirements are chosen by major version in each `main/CMakeLists.txt`,
+because v6 split LEDC and I2C out of the `driver` umbrella component into
+`esp_driver_ledc` and `esp_driver_i2c`. The output node parses its commands
+with a small strict reader in `light_cmd.c` rather than cJSON, because v6
+dropped the bundled `json` component and depending on a registry download
+during a build is a poor trade for a four-field payload.
 
 ```
 . $HOME/esp/esp-idf/export.sh          # whatever path ESP-IDF lives at
@@ -153,9 +161,15 @@ differently under pressure.
 
 ## Checking the wire format without hardware
 
-`tools/` compiles the real serializer with a host compiler and runs its output
-through `validate_window` imported from `server.py`, so a change to the wire
-format fails here rather than during a demo.
+`tools/` compiles the real firmware sources with a host compiler and checks
+both directions of the wire format, so a mismatch fails here rather than
+during a demo.
+
+The outbound direction runs the serializer's output through `validate_window`
+imported from `motion_schema.py`, the same function the server rejects windows
+with. The inbound direction feeds the command reader the exact payload
+`server.py` published during a live broker run, plus the malformed and
+hostile cases it has to refuse.
 
 ```
 cd firmware/tools
@@ -163,7 +177,7 @@ make check
 ```
 
 It needs `cc`, `python3` and the repo's Python requirements installed, and no
-ESP-IDF toolchain.
+ESP-IDF toolchain. Both suites must print a passing line.
 
 ## Bring-up order
 

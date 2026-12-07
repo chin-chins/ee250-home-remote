@@ -20,10 +20,13 @@
 #include "nvs_flash.h"
 
 #if ESP_IDF_VERSION < ESP_IDF_VERSION_VAL(5, 0, 0)
-#error "This firmware targets ESP-IDF v5.x. Run idf.py --version and switch releases if needed."
+#error "This firmware needs ESP-IDF v5.0 or later. Run idf.py --version."
 #endif
 
-#define STATUS_BUF_BYTES   320
+/* The remote node's status reaches 419 bytes once every counter is at
+ * its maximum, and the light node's 364. At 320 both silently truncated
+ * and published nothing, so this is sized with real headroom. */
+#define STATUS_BUF_BYTES   640
 #define RECONNECT_MIN_US   (1000 * 1000)
 #define RECONNECT_MAX_US   (30 * 1000 * 1000)
 

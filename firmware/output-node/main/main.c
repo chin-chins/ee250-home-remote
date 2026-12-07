@@ -11,17 +11,16 @@
  * AI-assisted implementation (see README).
  */
 #include <inttypes.h>
-#include <stdlib.h>
 #include <string.h>
 
 #include "app_json.h"
 #include "app_net.h"
-#include "cJSON.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "led.h"
+#include "light_cmd.h"
 
 #define TOPIC_CMD     "ee250/v1/light/cmd"
 #define TOPIC_STATE   "ee250/v1/light/state"
@@ -84,56 +83,30 @@ static bool handle_command(const char *data, int len)
         return false;
     }
 
-    cJSON *root = cJSON_ParseWithLength(data, (size_t)len);
-    if (root == NULL || !cJSON_IsObject(root)) {
-        ESP_LOGW(TAG, "Rejected command that is not a JSON object");
-        cJSON_Delete(root);
+    light_cmd_t cmd;
+    if (!light_cmd_parse(data, (size_t)len, &cmd)) {
+        ESP_LOGW(TAG, "Rejected a malformed or unsupported light command");
         return false;
     }
 
-    bool accepted = false;
-    int requested = 0;
-    const cJSON *version    = cJSON_GetObjectItemCaseSensitive(root, "schema_version");
-    const cJSON *on         = cJSON_GetObjectItemCaseSensitive(root, "on");
-    const cJSON *brightness = cJSON_GetObjectItemCaseSensitive(root, "brightness");
-    const cJSON *seq        = cJSON_GetObjectItemCaseSensitive(root, "seq");
-
-    if (!cJSON_IsNumber(version) || version->valueint != 1) {
-        ESP_LOGW(TAG, "Rejected command with unexpected schema_version");
-        goto done;
-    }
-    if (!cJSON_IsBool(on)) {
-        ESP_LOGW(TAG, "Rejected command without a boolean \"on\"");
-        goto done;
-    }
-    if (!cJSON_IsNumber(brightness)) {
-        ESP_LOGW(TAG, "Rejected command without a numeric \"brightness\"");
-        goto done;
-    }
-
-    requested = brightness->valueint;
-    if (requested < 0 || requested > 100) {
+    if (cmd.brightness < 0 || cmd.brightness > 100) {
         /* Out of range is a server bug worth seeing, but the light should
          * still do something sensible, so it is clamped rather than ignored. */
-        ESP_LOGW(TAG, "Brightness %d outside 0 to 100, clamping", requested);
+        ESP_LOGW(TAG, "Brightness %d outside 0 to 100, clamping", cmd.brightness);
     }
 
-    int applied = led_apply(cJSON_IsTrue(on), requested);
-    s_last_requested = requested;
-    s_last_clamped = (applied != requested);
-    s_last_cmd_seq = cJSON_IsNumber(seq) ? (int64_t)seq->valuedouble : -1;
+    int applied = led_apply(cmd.on, cmd.brightness);
+    s_last_requested = cmd.brightness;
+    s_last_clamped = (applied != cmd.brightness);
+    s_last_cmd_seq = cmd.seq;
     if (s_last_clamped) {
         s_commands_clamped++;
     }
     s_commands_applied++;
-    accepted = true;
 
     ESP_LOGI(TAG, "Light %s at %d%% (requested %d, duty %" PRIu32 ")",
-             led_is_on() ? "on" : "off", applied, requested, led_duty());
-
-done:
-    cJSON_Delete(root);
-    return accepted;
+             led_is_on() ? "on" : "off", applied, cmd.brightness, led_duty());
+    return true;
 }
 
 static void on_data(const char *topic, int topic_len,
