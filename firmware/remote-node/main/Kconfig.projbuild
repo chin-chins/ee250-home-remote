@@ -2,11 +2,11 @@ menu "Remote node"
 
 config REMOTE_I2C_SDA_GPIO
     int "IMU SDA GPIO"
-    default 21
+    default 16
 
 config REMOTE_I2C_SCL_GPIO
     int "IMU SCL GPIO"
-    default 22
+    default 17
 
 config REMOTE_I2C_CLK_HZ
     int "I2C clock (Hz)"

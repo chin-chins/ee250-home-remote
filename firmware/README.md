@@ -19,8 +19,8 @@ Written with AI assistance. Every file carries a note saying so.
 | --- | --- | --- |
 | VCC | 3V3 | The breakout has a regulator, but 3V3 keeps the logic levels matched |
 | GND | GND | |
-| SDA | GPIO 21 | `CONFIG_REMOTE_I2C_SDA_GPIO` |
-| SCL | GPIO 22 | `CONFIG_REMOTE_I2C_SCL_GPIO` |
+| SDA | GPIO 16 | `CONFIG_REMOTE_I2C_SDA_GPIO` |
+| SCL | GPIO 17 | `CONFIG_REMOTE_I2C_SCL_GPIO` |
 | AD0 | leave unconnected | Floats low, so the address is 0x68 |
 | INT | leave unconnected | Sampling is timer driven, not interrupt driven |
 
